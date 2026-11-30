@@ -34,6 +34,15 @@ targets: [
   the events that carry a duration, and an older events worker loses their whole batch.
 - An id starting with `crawler-` is refused like one starting with `cookieless-`, and a stored one
   is discarded, so that user is anonymous until the next `identify`.
+- `$device` and `$deviceModel` carry the model's identifier, such as `iPhone17,1`, instead of its
+  name. The server names it in `$device` (`iPhone 16 Pro`) and keeps the identifier in
+  `$deviceModel`. Nine iPad Pros get new names: the 11-inch and 12.9-inch models before the M4,
+  except the 12.9-inch (2nd generation). `iPad Pro (11-inch) (3rd generation)` is now
+  `iPad Pro 11-inch (3rd generation)`, and `iPad Pro (12.9-inch)` is now
+  `iPad Pro (12.9-inch) (1st generation)`. Filters on their old names in `$device`, and on a name
+  in `$deviceModel`, do not match the new events.
+- A self-hosted server should be at v0.0.66 or later first: an older one stores the identifier in
+  `$device` too, and upgrading it later does not rename those events.
 - Going back to 0.1.1 drops the queued events that carry a duration.
 
 ## Quickstart
@@ -303,7 +312,7 @@ Every event carries these alongside its own properties:
 | `$projectId`, `$sdkVersion` | The project id passed to `Pug.initialize`, and this SDK's version. |
 | `$platform` | `ios` |
 | `$os`, `$osVersion` | `iOS`, on an iPad too, and the version, such as `26.1`. |
-| `$device`, `$deviceModel` | The model, such as `iPhone 16 Pro`, or its identifier, such as `iPhone17,3`, for a model the SDK does not know yet. On a simulator, the simulated model. |
+| `$device`, `$deviceModel` | The model's identifier, such as `iPhone17,1`: the simulated model's on a simulator, the Mac's (`Mac14,2`) for an app running on a Mac. The server names iPhones, iPads and iPods in `$device`, such as `iPhone 16 Pro`, and keeps the identifier in `$deviceModel`. A model newer than the server's release keeps its identifier in both. |
 | `$deviceManufacturer` | `Apple` |
 | `$deviceType` | `mobile`, or `desktop` for an iPhone or iPad app running on a Mac. |
 | `$mobile` | `true` on an iPhone. |
@@ -313,9 +322,9 @@ Every event carries these alongside its own properties:
 | `$networkType` | `wifi`, `mobile`, `ethernet`, `other`, `none` or `unknown`; reading it needs no permission. |
 | `$url`, `$referrer` | The current and previous screen. |
 
-The device name is never collected. Locale, time zone and network are read for each event, the
-screen and the OS version with each call made on the main thread and each time the app comes to the
-foreground or a screen appears, the rest once per launch.
+The name the user gives the device is never collected. Locale, time zone and network are read for
+each event, the screen and the OS version with each call made on the main thread and each time the
+app comes to the foreground or a screen appears, the rest once per launch.
 
 ## Delivery and storage
 

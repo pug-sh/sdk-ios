@@ -28,8 +28,8 @@ struct DeviceAutoPropertiesTests {
       mapped(properties) == [
         "$os": .string("iOS"),
         "$osVersion": .string("26.1"),
-        "$device": .string("iPhone 16 Pro"),
-        "$deviceModel": .string("iPhone 16 Pro"),
+        "$device": .string("iPhone17,1"),
+        "$deviceModel": .string("iPhone17,1"),
         "$deviceManufacturer": .string("Apple"),
         "$deviceType": .string("mobile"),
         "$mobile": .bool(true),
@@ -82,20 +82,12 @@ struct DeviceAutoPropertiesTests {
     let iPad = mapped(make(model: "iPad13,18"))
     let mac = mapped(make(model: "Mac14,2", runsOnMac: true))
 
-    #expect(iPad["$device"] == .string("iPad (10th generation)"))
+    #expect(iPad["$device"] == .string("iPad13,18"))
     #expect(iPad["$deviceType"] == .string("mobile"))
     #expect(iPad["$mobile"] == .bool(false))
     #expect(mac["$device"] == .string("Mac14,2"))
     #expect(mac["$deviceType"] == .string("desktop"))
     #expect(mac["$mobile"] == .bool(false))
-  }
-
-  @Test("a model missing from the table is reported by its identifier")
-  func unknownModel() {
-    let properties = mapped(make(model: "iPhone99,1"))
-
-    #expect(properties["$device"] == .string("iPhone99,1"))
-    #expect(properties["$deviceModel"] == .string("iPhone99,1"))
   }
 
   @Test("the app's name falls back to its bundle name, and what is missing or empty is left out")
@@ -143,16 +135,6 @@ struct DeviceAutoPropertiesTests {
     #expect(InstallSource.of(receiptURL: sandbox, isSimulator: false) == "com.apple.testflight")
     #expect(InstallSource.of(receiptURL: store, isSimulator: false) == "com.apple")
     #expect(InstallSource.of(receiptURL: nil, isSimulator: false) == nil)
-  }
-
-  @Test("the table names current and older models")
-  func models() {
-    #expect(DeviceModels.name("iPhone8,1") == "iPhone 6s")
-    #expect(DeviceModels.name("iPhone17,3") == "iPhone 16")
-    #expect(DeviceModels.name("iPhone18,4") == "iPhone Air")
-    #expect(DeviceModels.name("iPad16,6") == "iPad Pro 13-inch (M4)")
-    #expect(DeviceModels.name("iPod9,1") == "iPod touch (7th generation)")
-    #expect(DeviceModels.name("x86_64") == nil)
   }
 
   private func make(
