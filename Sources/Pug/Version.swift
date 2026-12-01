@@ -1,1 +1,1 @@
-let sdkVersion = "0.1.1"
+let sdkVersion = "0.2.0"
