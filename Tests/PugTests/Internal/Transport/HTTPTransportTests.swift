@@ -194,6 +194,24 @@ final class HTTPTransportTests {
     #expect(error.message == "HTTP 503")
   }
 
+  @Test("an acknowledgement cut between two fields is unreadable, though what was read decodes on its own")
+  func cutBetweenFields() async throws {
+    let read = acknowledgement(padding: HTTPTransport.maxResponseBytes - 6)
+    try #require(read.count == HTTPTransport.maxResponseBytes)
+    var invalid = ProtoWriter()
+    invalid.writeString(field: 2, "event.kind: value is required")
+    var rest = ProtoWriter()
+    rest.writeMessage(field: 4, invalid)
+    server.enqueueProtobuf(read)
+    server.enqueueProtobuf(read + rest.bytes)
+
+    let whole = try await send().get()
+    let cut = try await send().get()
+
+    #expect(whole == BatchCreateResponse(accepted: 3, droppedByReason: [:]))
+    #expect(cut == nil)
+  }
+
   @Test("a server that never answers times out as a transient deadline, at the deadline")
   func silentServer() async throws {
     server.enqueue(.silence)
