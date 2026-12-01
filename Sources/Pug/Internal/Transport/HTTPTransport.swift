@@ -7,8 +7,9 @@ import FoundationNetworking
 /// Connect unary calls in the binary codec, over an ephemeral `URLSession` that keeps no cookies, cache or credentials.
 /// Redirects are refused, so the API key never travels to another host.
 final class HTTPTransport: Transport {
-  // Acknowledgements and Connect errors are small: the rest of a larger body is never read.
-  static let maxResponseBytes = 64 * 1_024
+  // A BatchCreate answer names each event the server dropped as invalid, with up to 11 violations: about a megabyte for
+  // a full batch of them. The rest of a larger body is never read.
+  static let maxResponseBytes = 2 * 1_024 * 1_024
 
   private static let userAgent = "pug-ios/\(sdkVersion)"
 
@@ -63,7 +64,8 @@ final class HTTPTransport: Transport {
 
   func sendBatch(_ events: [Event], completion: @escaping @Sendable (BatchResult) -> Void) {
     post(Wire.encodeBatchCreateRequest(events), to: batchURL, timeoutMillis: batchTimeoutMillis) { result in
-      completion(result.map { try? Wire.decodeBatchCreateResponse($0) })
+      // An answer cut between two fields still decodes, without the invalid events past the cut.
+      completion(result.map { $0.isCut ? nil : try? Wire.decodeBatchCreateResponse($0.body) })
     }
   }
 
@@ -81,7 +83,7 @@ final class HTTPTransport: Transport {
     _ body: [UInt8],
     to url: URL?,
     timeoutMillis: Int,
-    completion: @escaping @Sendable (Result<[UInt8], TransportError>) -> Void
+    completion: @escaping @Sendable (Result<Response, TransportError>) -> Void
   ) {
     guard let url else {
       completion(.failure(TransportError(.invalidArgument, "endpoint is not an http(s) URL")))
@@ -95,11 +97,11 @@ final class HTTPTransport: Transport {
     request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
     request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
     delegate.start(session.dataTask(with: request), timeoutMillis: timeoutMillis) { result in
-      completion(result.flatMap(Self.payload))
+      completion(result.flatMap(Self.validated))
     }
   }
 
-  private static func payload(of response: Response) -> Result<[UInt8], TransportError> {
+  private static func validated(_ response: Response) -> Result<Response, TransportError> {
     guard (200..<300).contains(response.status) else {
       return .failure(error(from: response))
     }
@@ -110,7 +112,7 @@ final class HTTPTransport: Transport {
         TransportError(.unavailable, "expected a protobuf response but got content-type \"\(response.contentType)\"")
       )
     }
-    return .success(response.body)
+    return .success(response)
   }
 
   // Connect errors are JSON, {"code": "invalid_argument", "message": "..."}. Any other body, such as a proxy's page,
@@ -129,6 +131,7 @@ final class HTTPTransport: Transport {
     let status: Int
     let contentType: String
     let body: [UInt8]
+    let isCut: Bool
   }
 
   /// The session's delegate: it reads each response up to the cap, enforces each deadline and refuses redirects.
@@ -234,7 +237,8 @@ final class HTTPTransport: Transport {
         Response(
           status: response.statusCode,
           contentType: response.value(forHTTPHeaderField: "Content-Type") ?? "",
-          body: [UInt8](exchange.body)
+          body: [UInt8](exchange.body),
+          isCut: exchange.isCut
         )
       )
     }

@@ -39,10 +39,10 @@ struct DeviceAutoProperties: AutoProperties {
       (info[key] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
     var fixed = ["$os": "iOS", "$deviceManufacturer": "Apple"]
+    // The server names the model in $device, so every SDK's events share one name and a new model needs no app update.
     if let model, !model.isEmpty {
-      let name = DeviceModels.name(model) ?? model
-      fixed["$device"] = name
-      fixed["$deviceModel"] = name
+      fixed["$device"] = model
+      fixed["$deviceModel"] = model
     }
     fixed["$appName"] = string("CFBundleDisplayName") ?? string("CFBundleName")
     fixed["$appPackage"] = bundleIdentifier.flatMap { $0.isEmpty ? nil : $0 }
