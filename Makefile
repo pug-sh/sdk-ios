@@ -35,6 +35,10 @@ TYPED_TRACK := Sources/Pug/Generated
 GENERATED := $(REFERENCE) $(EVENT_DESCRIPTORS) $(TYPED_TRACK)
 # The well-known types the SwiftProtobuf runtime is generated from, for protoc's import path.
 WELL_KNOWN_TYPES := .build/checkouts/swift-protobuf/Protos/Sources/SwiftProtobuf
+# protobuf's sources, which swift-protobuf builds protoc from, for the language feature files a
+# schema can import, such as google/protobuf/cpp_features.proto. Last on the import path, so it only
+# adds files the others lack: the well-known types still come from the runtime's copies, which differ.
+PROTOBUF_SRC := .build/checkouts/swift-protobuf/Sources/protobuf/protobuf/src
 # What swift-format owns. The reference messages opt out with a swift-format-ignore-file comment;
 # gen-track writes what swift-format would.
 FORMATTED := Package.swift Tools/Package.swift Tools/Sources Sources Tests Examples
@@ -74,19 +78,20 @@ reference: protoc
 	mkdir -p $(REFERENCE)
 	bin="$$($(SWIFT) build -c release --show-bin-path)"; \
 	"$$bin/protoc" --plugin="$$bin/protoc-gen-swift" --swift_opt=FileNaming=PathToUnderscores --swift_out=$(REFERENCE) \
-	  --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) $(REFERENCE_PROTOS)
+	  --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) --proto_path=$(PROTOBUF_SRC) $(REFERENCE_PROTOS)
 
 descriptors: protoc
 	mkdir -p $(dir $(EVENT_DESCRIPTORS))
 	"$$($(SWIFT) build -c release --show-bin-path)/protoc" --descriptor_set_out=$(EVENT_DESCRIPTORS) \
-	  --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) $(EVENT_PROTOS)
+	  --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) --proto_path=$(PROTOBUF_SRC) $(EVENT_PROTOS)
 
 # The typed track API from the event protos: Pug.track's methods, Pug.Events and the WellKnownEvents
 # registry, written by Tools/gen-track.
 typed-track: protoc
 	mkdir -p $(dir $(TYPED_TRACK_INPUT))
 	"$$($(SWIFT) build -c release --show-bin-path)/protoc" --include_source_info \
-	  --descriptor_set_out=$(TYPED_TRACK_INPUT) --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) $(EVENT_PROTOS)
+	  --descriptor_set_out=$(TYPED_TRACK_INPUT) \
+	  --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) --proto_path=$(PROTOBUF_SRC) $(EVENT_PROTOS)
 	$(SWIFT) run --package-path Tools -c release gen-track $(TYPED_TRACK_INPUT) $(TYPED_TRACK)
 
 # CI gate: the committed generated files must match a fresh `make protos`, new files included.
