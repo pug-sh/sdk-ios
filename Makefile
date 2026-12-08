@@ -100,7 +100,7 @@ check-codegen:
 verify-version:
 	@version="$$(sed -n 's/^let sdkVersion = "\(.*\)"$$/\1/p' Sources/Pug/Version.swift)"; \
 	test -n "$$version" || { echo "no sdkVersion in Sources/Pug/Version.swift"; exit 1; }; \
-	grep -qF ".package(url: \"https://github.com/pug-sh/sdk-ios.git\", from: \"$$version\")" README.md \
+	grep -qF ".package(url: \"https://github.com/pug-sh/sdk-ios.git\", .upToNextMinor(from: \"$$version\"))" README.md \
 	  || { echo "README.md does not install $$version"; exit 1; }; \
 	test -z "$(RELEASE_TAG)" || test "$(RELEASE_TAG)" = "$$version" \
 	  || { echo "The tag $(RELEASE_TAG) does not match sdkVersion $$version"; exit 1; }
