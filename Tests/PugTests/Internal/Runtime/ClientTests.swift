@@ -1135,6 +1135,30 @@ struct ClientTests {
     #expect(logger.debugs.contains("identify() finished after the identity was reset; it was not applied"))
   }
 
+  @Test("an opt-out during the re-ask of an identify answered unimplemented drops it")
+  func optOutDuringReask() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+    transport.holdHello()
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    // Consent leaves, and comes back, while the server is asked again.
+    client.optOutTracking()
+    client.optInTracking()
+    scheduler.runCurrent()
+    transport.answerNextHello(Self.identifyHolds())
+    transport.releaseHello()
+    scheduler.runCurrent()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    // Opting out forgets the identity, so the call no longer belongs to anyone and is not kept.
+    #expect(transport.identifies.count == 1)
+    #expect(logger.debugs.contains("identify() finished after the identity was reset; it was not applied"))
+  }
+
   @Test("destroy drops a kept identify")
   func destroyDropsKeptIdentify() throws {
     transport.answerNextHello(Self.identifyHolds())
