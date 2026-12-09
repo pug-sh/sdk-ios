@@ -1265,6 +1265,41 @@ struct ClientTests {
     #expect(transport.kinds == [["a"]])
   }
 
+  @Test("after destroy, nothing is asked or sent, however long time runs")
+  func nothingAfterDestroy() throws {
+    let client = try makeClient()
+    // Hello answers first, so events run: one batch goes, and stays in flight.
+    scheduler.runCurrent()
+    transport.hold()
+    client.track("a", properties: nil, options: nil)
+    client.flush()
+    scheduler.runCurrent()
+    // An hour on, the next event refreshes the answer, which now holds events: the re-check falls due 5 minutes on.
+    scheduler.advanceTime(by: Self.hour)
+    transport.answerNextHello(Self.eventsHold())
+    client.track("b", properties: nil, options: nil)
+    scheduler.runCurrent()
+    #expect(transport.helloRequests.count == 2)
+    #expect(transport.batches.count == 1)
+
+    // Destroyed 5 s before the re-check, so it falls due while teardown waits its ten seconds for the batch in
+    // flight, which destroy then cancels; the cancelled call still finishes.
+    scheduler.advanceTime(by: Self.holdRecheckMillis - 5_000)
+    client.destroy()
+    scheduler.advanceTime(by: Client.teardownTimeoutMillis)
+    scheduler.runCurrent()
+    #expect(client.teardown.isFinished)
+    #expect(transport.cancels == 1)
+    transport.failNextBatch(with: TransportError(.unavailable, "network request failed (NSURLErrorDomain -999)"))
+    transport.releaseAll()
+    // Past the hourly refresh and the longest backoff.
+    scheduler.advanceTime(by: 2 * Self.hour)
+
+    #expect(transport.helloRequests.count == 2)
+    #expect(transport.batches.count == 1)
+    #expect(transport.identifies.isEmpty)
+  }
+
   private func makeClient(
     after previous: Teardown? = nil,
     platform: FakePlatform? = nil,
