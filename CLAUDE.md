@@ -27,7 +27,7 @@ a version a `Package.resolved` pins:
   resolve it, since SwiftPM skips the test-only dependencies of a dependency.
 - `Tools/` is a separate package for the development tools, never a dependency of `Pug`. It pins
   SwiftLint (SwiftLintPlugins, the official binary), which the Makefile runs through its command
-  plugin, and holds gen-track and api-dump.
+  plugin, and holds gen-track, gen-protocol and api-dump.
 - swift-format is the toolchain's `swift format`. CI's Swift 6.2 formats; another version can format
   differently.
 - buf is needed only to re-vendor `proto/` (`brew install bufbuild/buf/buf`).
@@ -45,11 +45,12 @@ sources.
 
 ```bash
 make check       # verify-version + swift format lint + SwiftLint + em dash check + build + api-check
-                 # + tests, warnings as errors
+                 # + tests, warnings as errors + test-tools (the Tools package's tests)
 make fmt         # swift format, in place
 make api-dump    # rewrite api/Pug.api after a change to the public API, to review and commit with it
-make protos      # regenerate from proto/: the reference messages, Tests/PugTests/Resources/events.binpb
-                 # and the typed track API (make typed-track)
+make protos      # regenerate from proto/: the reference messages,
+                 # Tests/PugTests/Resources/events.binpb, the typed track API (make typed-track)
+                 # and the protocol minors (make protocol)
 make ci          # protos + check-codegen + check: what the Linux CI job runs
 make build-ios   # macOS: the SDK for an iOS device and for Mac Catalyst, warnings as errors
 make check-ios   # macOS: build and tests on the Mac, build-ios, the sample app for the simulator, the
@@ -86,7 +87,21 @@ review the diff. `make check-proto-pin` proves `proto/` matches the pin.
   order on the worker every client shares, once `ClientCore`, the worker-confined state, has
   restored what earlier launches stored. `destroy()` closes the queue with a final op that drains
   for at most 10 s; `drain(then:)` also completes on `dispose()`, so teardown finishes once,
-  whichever comes first. `Configuration` is `Pug.Options` checked and resolved.
+  whichever comes first. `Configuration` is `Pug.Options` checked and resolved. `EventDispatcher`
+  sends nothing while the gate holds `sdk.events.v1`; a batch answered `unimplemented` waits for the
+  gate's re-ask, and is parked until the gate next settles when that brings no fresh answer.
+  `ClientCore` keeps the latest identify while `sdk.profiles.v1` holds. Teardown closes the gate
+  only once the final drain has started: `close()` settles a waiting re-ask at once, so closing
+  first would park the batch that the drain then sends again.
+- `Sources/Pug/Internal/Protocol/`: `Hello` is the gate (the spec's section 9): once state is
+  restored, and only while consent is granted and dry run is off, it asks the server's `Hello`, one
+  ask at a time, and decides per package whether it may run, logging a hold once at error, its end
+  at info and a deprecation once. It is confined to the worker like `ClientCore`: its timers, its
+  ask in flight and its change listeners, which run there after every settled ask, failures
+  included. `EventDispatcher` sees it only through `Gate` (`allows`, `recheck(then:)`), which
+  `FakeGate` stands in for in tests. The answer lives in memory only: nothing stores it, so every
+  launch asks again. `Packages` reads each package from the transport's RPC path, so the two cannot
+  disagree.
 - `Sources/Pug/Internal/Platform/`: `Platform` is what the runtime takes from the device:
   `UIKitPlatform` on iOS, `FoundationPlatform` elsewhere. `AppLifecycleTracker` turns UIKit's
   notifications and the view controllers `ScreenTracker` hooks into the client's lifecycle, on the
@@ -110,6 +125,12 @@ review the diff. `make check-proto-pin` proves `proto/` matches the pin.
 - `Sources/Pug/Generated/`: `Pug.Events`, `Pug.TrackNamespace` and `WellKnownEvents`, written by
   `Tools/gen-track` from a protoc descriptor set of `proto/common/events/v1`. Never edited: change the
   generator and run `make typed-track`. `WellKnownEventsTests` checks them against `events.binpb`.
+- `protocol.json` and `Sources/Pug/Internal/Protocol/ProtocolVersions.swift`: generated too, by
+  `Tools/gen-protocol` from a protoc descriptor set of the vendored version table
+  (`proto/public/protocol/v1/table.proto`). `protocol.json` names the packages the SDK speaks; the
+  tool copies each one's minor from the table into it and into `ProtocolVersions.requires`. To
+  speak a new package, name it in `protocol.json` and run `make protos`; `check-codegen` fails on
+  drift.
 - `Sources/Pug/PrivacyInfo.xcprivacy`: the privacy manifest, a resource of the target. It declares
   the data the SDK collects (product interaction, the user id, the anonymous id as a device id) and
   no required-reason API: update it when the SDK collects something new or starts calling one, such
@@ -125,7 +146,9 @@ review the diff. `make check-proto-pin` proves `proto/` matches the pin.
   project edit; the SDK is a local package (`../..`). `Sample.xcconfig` and the ignored
   `Local.xcconfig` reach the code through `Info.plist`. Only Xcode builds it (`make build-sample`);
   `make xtool-build-ios` typechecks its sources on Linux.
-- `Tools/`: development tools, a package of its own: SwiftLint, gen-track and api-dump.
+- `Tools/`: development tools, a package of its own: SwiftLint, gen-track, gen-protocol and
+  api-dump. The generators read proto options through the `ProtoOptions` library, and gen-protocol
+  reads the version table through `ProtocolTable`, which `ProtocolTableTests` covers.
 - `proto/`: vendored, see above.
 
 ## Invariants
@@ -164,7 +187,7 @@ review the diff. `make check-proto-pin` proves `proto/` matches the pin.
   cancels each request at its deadline, since URLSession's timeouts measure idleness; bodies are
   read up to 2 MiB, and an answer cut there is not decoded (where Android decodes what it read),
   since a cut between two fields leaves a shorter answer that still decodes. Redirects are refused
-  so the API key stays with the endpoint's host.
+  so the API key stays with the endpoint's host, and `hello` sends none.
 - **Unreadable storage is a failure, never an absent key** (where Android reads it as absent): iOS
   can launch an app before the first unlock after a reboot, when its files cannot be read.
   `FileStorage` throws, and the client waits for the unlock (`whenProtectedDataAvailable`) before it

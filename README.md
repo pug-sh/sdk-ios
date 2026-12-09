@@ -24,6 +24,17 @@ targets: [
 ],
 ```
 
+### Upgrading from 0.2.0 or earlier
+
+- Every send now waits for the server's `Hello` to say it may go out (see
+  [Server compatibility](#server-compatibility)). The hosted service serves `Hello`, so nothing
+  changes there.
+- A self-hosted server, and its workers, must first be upgraded to a release that serves `Hello`,
+  with `/public.protocol.v1.ProtocolService/` routed to it. Against an older server this release
+  holds every event and identify, and logs why.
+- `Pug.Logger` has a new method, `info`. Its default forwards to `debug`, so existing loggers keep
+  compiling.
+
 ### Upgrading from 0.1.1 or earlier
 
 - Durations go out as durations, which the server stores as seconds, instead of text such as
@@ -75,11 +86,11 @@ each time one of your view controllers appears on a different screen, and `app_i
 Every call returns at once, can be made from any thread, and never throws: calls run in order on one
 background thread, and failures are logged rather than raised. The one exception is
 `Pug.initialize`, which throws `Pug.ConfigurationError` for a blank project id, an API key that is
-not the project's public key (`pub_…`), or an endpoint that is not an http(s) URL with a host and no
-query or fragment. Calls made before `Pug.initialize` are ignored with a warning, and so is a second
-`Pug.initialize` until `Pug.destroy()`. `Pug.initialize` does no disk or network work on the calling
-thread, so it is safe on the main thread at launch. The consent getters never wait either; see
-[Tracking consent](#tracking-consent).
+not the project's public key (`pub_...`), or an endpoint that is not an http(s) URL with a host and
+no query or fragment. Calls made before `Pug.initialize` are ignored with a warning, and so is a
+second `Pug.initialize` until `Pug.destroy()`. `Pug.initialize` does no disk or network work on the
+calling thread, so it is safe on the main thread at launch. The consent getters never wait either;
+see [Tracking consent](#tracking-consent).
 
 ## Options
 
@@ -97,7 +108,7 @@ try Pug.initialize(projectId: "your-project-id", options: options)
 | Option | Default | |
 | ------ | ------- | - |
 | `endpoint` | `https://api.pugs.dev` | Base URL of the Pug API. An `http` one needs an App Transport Security exception in your app's Info.plist, such as `NSAllowsLocalNetworking` for a server on your Mac. |
-| `debug` | `false` | Logs debug messages: each event tracked, sent or dropped, and why. Warnings and errors are always logged. |
+| `debug` | `false` | Logs debug messages: each event tracked, sent or dropped, and why. Warnings, errors and info messages are always logged. |
 | `dryRun` | `false` | Builds and logs events without sending anything; `identify` is not sent either. Consent is unaffected. |
 | `batchMaxSize` | `10` | Events go out in requests of up to this many (at most 1000): once that many are queued, or `batchMaxWait` after the first of them. |
 | `batchMaxWait` | `5` | Seconds the first queued event waits for a full batch. |
@@ -253,7 +264,8 @@ Pug.identify("user-42", traits: ["email": "ada@example.com", "plan": "pro"])
 events tracked anonymously so far to that user. Traits may nest dictionaries and arrays, and a
 `Duration` trait is sent as a number of seconds. A blank id or one starting with `cookieless-` or
 `crawler-` (reserved by the server) is rejected with an error in the log.
-`identify` is never retried; a failure is logged.
+A failed `identify` is logged, not retried. While the server can't take it yet, the latest call
+waits and goes once it can (see [Server compatibility](#server-compatibility)).
 
 ```swift
 Pug.reset()          // On logout: a new anonymous id and session, and no user id.
@@ -296,7 +308,7 @@ settings screen still holds after a restart.
 - `Pug.trackingConsent` is the consent in effect, `Pug.isTrackingEnabled` whether it is granted, and
   `Pug.isConsentPending` whether the user has yet to choose. They answer at once and never wait.
   Right after `Pug.initialize`, while the SDK is still reading the saved choice on its own thread,
-  they answer "not known yet": `nil`, `false` and `true`. `Pug.whenConsentReady { … }` runs its
+  they answer "not known yet": `nil`, `false` and `true`. `Pug.whenConsentReady { ... }` runs its
   closure on the main thread as soon as they answer for this user, on the main thread's next turn if
   they already do.
 
@@ -328,12 +340,15 @@ app comes to the foreground or a screen appears, the rest once per launch.
 
 ## Delivery and storage
 
-- Events are queued and sent in batches, one request at a time. A request that fails for a reason
-  that may pass (no network, a timeout, a server error, a captive portal) is retried with
-  exponential backoff from `batchMaxWait` (at least a second) up to five minutes. A request the
-  server rejects for good is dropped and logged as an error. A batch the server accepts can still
-  lose single events, such as one that breaks a validation rule: a warning gives the server's
-  reasons and names the first three invalid events with the rules they broke.
+- Events are queued and sent in batches, one request at a time, once the server's `Hello` allows
+  it (see [Server compatibility](#server-compatibility)). A request that fails for a reason that
+  may pass (no network, a timeout, a server error, a captive portal) is retried with exponential
+  backoff from `batchMaxWait` (at least a second) up to five minutes. A request the server rejects
+  for good is dropped and logged as an error, except one answered `unimplemented`: the SDK asks
+  `Hello` again first, and keeps the batch if the server can't take it now, or if the answer
+  doesn't come. A batch the server accepts can still lose single events, such as one that breaks a
+  validation rule: a warning gives the server's reasons and names the first three invalid events
+  with the rules they broke.
 - Undelivered events, identity and consent are kept in files under the app's Application Support
   directory, in `<bundle id>/pug`, which is excluded from backups: they survive restarts but are not
   restored onto another device. Deleting the app deletes them, so a reinstall is a new install with
@@ -353,11 +368,51 @@ An app extension, such as a widget or a share extension, can use the SDK too: `t
 and the rest work as in the app. It tracks no automatic events, and since it has a container of its
 own, it has its own files and anonymous id.
 
+## Server compatibility
+
+Once it has started, the SDK asks the server which API versions it serves: one small `Hello`
+request, without the API key, to the same endpoint as events. No call waits for the answer, but
+nothing is sent until it says it may be. The answer is kept in memory only, so each launch asks
+again. Against a server too old for this release, the SDK holds what it would otherwise lose,
+rather than send what the server would drop:
+
+- Events stay queued, up to `batchMaxQueueSize` (past that the oldest are dropped), and are sent
+  once the server is upgraded. Like any undelivered event, they are kept on the device and survive
+  restarts, unless `storage` is `Pug.MemoryStorage()`.
+- `identify` keeps only the latest call, in memory, and sends it when the hold ends, unless
+  `reset()`, an opt-out or `Pug.destroy()` comes first.
+- An error in the log says why, once, with a link to what to do about it:
+
+  ```text
+  holding events: this server doesn't answer Hello, so it is older than sdk-ios 0.3.0 supports. They are kept (up to 1000) and sent once the server is upgraded. https://compat.pugs.dev/#sdk-ios
+  ```
+
+  Once the server catches up, an info message says so and everything held goes out:
+  `the server now serves sdk.events.v1 minor 1; sending held events.` A server that deprecates a
+  version this release speaks gets a warning, once, saying to upgrade the SDK.
+
+With no answer yet, a server that can't be reached is asked again after 5 seconds, then less often,
+up to every 5 minutes; the first failure is a warning, and the rest are debug messages until it
+answers. While holding, the SDK asks again every 5 minutes, and at once when the app comes to the
+foreground. Otherwise it refreshes the answer on the first send or `identify` after an hour, and
+whenever the server answers one with `unimplemented`. Nothing asks while tracking consent is
+denied, or in dry run.
+
+**Self-hosted:** upgrade your pug server, and its workers with it, to a release that serves `Hello`
+before moving to sdk-ios 0.3.0 or later. Route `/public.protocol.v1.ProtocolService/` to the server
+like the other API paths: a proxy that answers 404 there makes a current server look older than
+`Hello`, and the SDK holds everything. To check, this should answer with JSON listing the server's
+packages:
+
+```sh
+curl 'https://pug.example.com/public.protocol.v1.ProtocolService/Hello?connect=v1&encoding=json&message=%7B%7D'
+```
+
 ## Logging
 
 Messages go to the system log under the subsystem `sh.pug`, category `Pug`, which Xcode's console
-and Console.app show: warnings and errors always, debug messages with `debug = true`. A
-`Pug.Logger` receives them instead:
+and Console.app show: warnings, errors and info messages always, debug messages with
+`debug = true`. A `Pug.Logger` receives them instead:
 
 ```swift
 import OSLog
@@ -367,6 +422,10 @@ struct AppPugLogger: Pug.Logger {
 
   func debug(_ message: String) {
     log.debug("\(message, privacy: .public)")
+  }
+
+  func info(_ message: String) {
+    log.info("\(message, privacy: .public)")
   }
 
   func warning(_ message: String, error: (any Error)?) {
@@ -381,8 +440,11 @@ struct AppPugLogger: Pug.Logger {
 options.logger = AppPugLogger()
 ```
 
-It is called from any thread. Messages never contain event properties or traits, so they can be
-logged as public.
+`info` carries news that needs no action, such as the server catching up with what the SDK held for
+it. Unless your logger implements it, it goes to `debug`, whether debug logging is on or not.
+
+The logger is called from any thread. Messages never contain event properties or traits, so they
+can be logged as public.
 
 ## Privacy
 
