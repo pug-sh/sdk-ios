@@ -3,8 +3,14 @@ import Testing
 @testable import Pug
 
 /// Records every call and answers from a script, accepting everything by default. After `hold()`, calls wait until
-/// released, which opens the window between a request and its answer; the answer is decided on release.
+/// released, which opens the window between a request and its answer; the answer is decided on release. `Hello` has a
+/// hold of its own, `holdHello()`, which the others leave alone.
 final class FakeTransport: Transport {
+  private struct HeldHello: Sendable {
+    let request: HelloRequest
+    let completion: @Sendable (Result<HelloResponse, TransportError>) -> Void
+  }
+
   private struct State: Sendable {
     var batches: [[Event]] = []
     var batchTimes: [Int64] = []
@@ -15,6 +21,10 @@ final class FakeTransport: Transport {
     var holding = false
     var held: [PendingWork] = []
     var cancels = 0
+    var helloRequests: [HelloRequest] = []
+    var helloAnswers: [Result<HelloResponse, TransportError>] = []
+    var holdingHello = false
+    var heldHellos: [HeldHello] = []
   }
 
   private let state = Locked(State())
@@ -39,6 +49,10 @@ final class FakeTransport: Transport {
 
   var kinds: [[String]] {
     batches.map { $0.map(\.kind) }
+  }
+
+  var helloRequests: [HelloRequest] {
+    state.withLock { $0.helloRequests }
   }
 
   /// How many times the calls in flight were cancelled.
@@ -68,8 +82,33 @@ final class FakeTransport: Transport {
     state.withLock { $0.identifyAnswers.append(.failure(Self.failure(code))) }
   }
 
+  func answerNextHello(_ answer: Result<HelloResponse, TransportError>) {
+    state.withLock { $0.helloAnswers.append(answer) }
+  }
+
+  func failNextHello(_ code: RPCCode) {
+    answerNextHello(.failure(Self.failure(code)))
+  }
+
   func hold() {
     state.withLock { $0.holding = true }
+  }
+
+  /// Holds every `Hello` until `releaseHello()`; the answer is decided on release.
+  func holdHello() {
+    state.withLock { $0.holdingHello = true }
+  }
+
+  func releaseHello() {
+    let held = state.withLock { state in
+      state.holdingHello = false
+      let held = state.heldHellos
+      state.heldHellos = []
+      return held
+    }
+    for call in held {
+      call.completion(nextHelloAnswer(for: call.request))
+    }
   }
 
   /// Lets the `index`th held call, in call order, finish.
@@ -107,8 +146,30 @@ final class FakeTransport: Transport {
     }
   }
 
+  func hello(_ request: HelloRequest, completion: @escaping @Sendable (Result<HelloResponse, TransportError>) -> Void) {
+    let holding = state.withLock { state in
+      state.helloRequests.append(request)
+      if state.holdingHello {
+        state.heldHellos.append(HeldHello(request: request, completion: completion))
+      }
+      return state.holdingHello
+    }
+    if !holding {
+      completion(nextHelloAnswer(for: request))
+    }
+  }
+
+  // A held Hello completes as HTTPTransport's cancelled request does, as a network failure.
   func cancelAll() {
-    state.withLock { $0.cancels += 1 }
+    let held = state.withLock { state in
+      state.cancels += 1
+      let held = state.heldHellos
+      state.heldHellos = []
+      return held
+    }
+    for call in held {
+      call.completion(.failure(TransportError(.unavailable, "network request failed (NSURLErrorDomain -999)")))
+    }
   }
 
   // At once, or on release while holding.
@@ -134,6 +195,19 @@ final class FakeTransport: Transport {
         return .success(BatchCreateResponse(accepted: Int64(events.count), droppedByReason: [:]))
       }
       return state.batchAnswers.removeFirst()
+    }
+  }
+
+  // Unscripted, the server serves every package the request names, at the minor it names.
+  private func nextHelloAnswer(for request: HelloRequest) -> Result<HelloResponse, TransportError> {
+    state.withLock { state in
+      guard !state.helloAnswers.isEmpty else {
+        let packages = request.requires.sortedByUTF16Key().map {
+          ProtocolPackage(name: $0.key, minor: $0.value, status: 1, sunset: "")
+        }
+        return .success(HelloResponse(packages: packages))
+      }
+      return state.helloAnswers.removeFirst()
     }
   }
 

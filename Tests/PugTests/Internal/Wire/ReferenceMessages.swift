@@ -23,6 +23,47 @@ enum ReferenceMessages {
     return request
   }
 
+  static func hello(_ source: HelloRequest) -> Public_Protocol_V1_HelloRequest {
+    var request = Public_Protocol_V1_HelloRequest()
+    request.sdk = source.sdk
+    request.sdkVersion = source.sdkVersion
+    request.requires = source.requires.mapValues { UInt32($0) }
+    return request
+  }
+
+  static func helloAnswer(
+    _ packages: [Public_Protocol_V1_Package],
+    serverVersion: String? = nil
+  ) -> Public_Protocol_V1_HelloResponse {
+    var response = Public_Protocol_V1_HelloResponse()
+    response.packages = packages
+    if let serverVersion {
+      response.serverVersion = serverVersion
+    }
+    return response
+  }
+
+  /// A package entry with only the fields given set, as a server leaves out what it has no value for.
+  static func protocolPackage(
+    _ name: String,
+    minor: UInt32? = nil,
+    status: Public_Protocol_V1_Status? = nil,
+    sunset: String? = nil
+  ) -> Public_Protocol_V1_Package {
+    var entry = Public_Protocol_V1_Package()
+    entry.name = name
+    if let minor {
+      entry.minor = minor
+    }
+    if let status {
+      entry.status = status
+    }
+    if let sunset {
+      entry.sunset = sunset
+    }
+    return entry
+  }
+
   static func batchResponse(
     accepted: UInt32,
     dropped: UInt32,

@@ -16,7 +16,7 @@ PROTO_MODULE := buf.build/pugsh/pug
 PROTO_COMMIT := 432c927edc274179ad23f1498a6ad20d
 # An allowlist: buf adds the transitive imports (buf/validate). sdk/devices is left out on purpose,
 # since this SDK does no device registration.
-PROTO_PATHS := --path sdk/events/v1 --path sdk/profiles/v1 --path common/events/v1 --path common/v1/property_value.proto
+PROTO_PATHS := --path sdk/events/v1 --path sdk/profiles/v1 --path common/events/v1 --path common/v1/property_value.proto --path public/protocol/v1
 
 SWIFT ?= swift
 BUF ?= buf
@@ -24,7 +24,7 @@ SWIFTLINT := $(SWIFT) package --package-path Tools --disable-sandbox plugin --al
 
 REFERENCE := Tests/PugTests/Reference
 # What the reference messages cover: the requests the SDK encodes and the response it decodes.
-REFERENCE_PROTOS := proto/sdk/events/v1/events.proto proto/sdk/profiles/v1/profiles.proto proto/common/v1/property_value.proto
+REFERENCE_PROTOS := proto/sdk/events/v1/events.proto proto/sdk/profiles/v1/profiles.proto proto/common/v1/property_value.proto proto/public/protocol/v1/protocol.proto
 # The well-known events, sorted so the descriptor sets come out the same everywhere.
 EVENT_PROTOS := $(sort $(wildcard proto/common/events/v1/*.proto))
 # What WellKnownEventsTests checks the generated registry against, without source info.

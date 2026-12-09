@@ -54,6 +54,91 @@ final class HTTPTransportTests {
     #expect(recorded.body == Wire.encodeIdentifyRequest(request))
   }
 
+  @Test("hello posts to the protocol service without the API key")
+  func helloPosts() async throws {
+    let reply = ReferenceMessages.helloAnswer([
+      ReferenceMessages.protocolPackage("sdk.events.v1", minor: 2, status: .served)
+    ])
+    server.enqueueProtobuf(try reply.serializedBytes())
+
+    let answer = try await helloResult().get()
+
+    let served = ProtocolPackage(name: "sdk.events.v1", minor: 2, status: 1, sunset: "")
+    #expect(answer == HelloResponse(packages: [served]))
+    let request = try #require(server.requests.first)
+    #expect(request.method == "POST")
+    #expect(request.url?.path == "/public.protocol.v1.ProtocolService/Hello")
+    #expect(request.headers["Content-Type"] == "application/proto")
+    #expect(request.headers["Connect-Protocol-Version"] == "1")
+    #expect(request.headers["User-Agent"] == "pug-ios/\(sdkVersion)")
+    #expect(request.headers["X-Api-Key"] == nil)
+    #expect(try Public_Protocol_V1_HelloRequest(serializedBytes: request.body) == ReferenceMessages.hello(helloRequest))
+  }
+
+  @Test("hello answers unimplemented on a 404")
+  func helloOlderServer() async throws {
+    // What a server older than Hello answers: its router has no such path.
+    server.enqueue(
+      .response(
+        status: 404,
+        headers: ["Content-Type": "text/plain; charset=utf-8"],
+        body: Array("404 page not found\n".utf8)
+      )
+    )
+
+    #expect(try await helloFailure().code == .unimplemented)
+  }
+
+  @Test("hello treats 429 and 503 as failures, never as unimplemented")
+  func helloBusyServer() async throws {
+    server.enqueue(.response(status: 429, headers: [:], body: []))
+    server.enqueueConnectError(status: 503, code: "unavailable", message: "draining")
+
+    #expect(try await helloFailure().code == .unavailable)
+    #expect(try await helloFailure().code == .unavailable)
+  }
+
+  @Test("hello treats a 2xx that isn't protobuf as unavailable")
+  func helloCaptivePortal() async throws {
+    server.enqueue(
+      .response(
+        status: 200,
+        headers: ["Content-Type": "text/html; charset=utf-8"],
+        body: Array("<html>Sign in to the hotel wifi</html>".utf8)
+      )
+    )
+
+    #expect(try await helloFailure().code == .unavailable)
+  }
+
+  @Test("hello treats a protobuf 2xx it cannot decode as unavailable")
+  func helloUndecodable() async throws {
+    server.enqueueProtobuf([0x0A, 0x7F])
+
+    let error = try await helloFailure()
+
+    #expect(error.code == .unavailable)
+    #expect(!error.isPermanent)
+  }
+
+  @Test("hello treats an answer cut at the size cap as unavailable, though what was read decodes")
+  func helloCut() async throws {
+    // A first package of exactly the cap, so the cut falls between two fields.
+    let first = ReferenceMessages.protocolPackage(
+      "sdk.events.v1",
+      status: .served,
+      sunset: String(repeating: "x", count: 2_097_127)
+    )
+    let firstOnly: [UInt8] = try ReferenceMessages.helloAnswer([first]).serializedBytes()
+    #expect(firstOnly.count == HTTPTransport.maxResponseBytes)
+    let second = ReferenceMessages.protocolPackage("sdk.profiles.v1", status: .served)
+    let body: [UInt8] = try ReferenceMessages.helloAnswer([first, second]).serializedBytes()
+    #expect(try Wire.decodeHelloResponse(Array(body.prefix(HTTPTransport.maxResponseBytes))).packages.count == 1)
+    server.enqueueProtobuf(body)
+
+    #expect(try await helloFailure().code == .unavailable)
+  }
+
   @Test("the endpoint's path prefix is kept and its trailing slashes are dropped")
   func endpointPath() async throws {
     server.enqueueProtobuf([])
@@ -332,6 +417,27 @@ final class HTTPTransportTests {
     return await withCheckedContinuation { continuation in
       transport.sendBatch(events) { continuation.resume(returning: $0) }
     }
+  }
+
+  private let helloRequest = HelloRequest(
+    sdk: "sdk-ios",
+    sdkVersion: "0.3.0",
+    requires: ["sdk.events.v1": 1, "sdk.profiles.v1": 1]
+  )
+
+  private func helloResult() async -> Result<HelloResponse, TransportError> {
+    let transport = transport()
+    let request = helloRequest
+    return await withCheckedContinuation { continuation in
+      transport.hello(request) { continuation.resume(returning: $0) }
+    }
+  }
+
+  private func helloFailure() async throws -> TransportError {
+    guard case .failure(let error) = await helloResult() else {
+      throw ExpectedFailure()
+    }
+    return error
   }
 
   private func failure(_ transport: HTTPTransport? = nil) async throws -> TransportError {
