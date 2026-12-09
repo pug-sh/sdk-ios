@@ -1195,6 +1195,31 @@ struct ClientTests {
     )
   }
 
+  @Test("flush() leaves a parked batch parked")
+  func flushLeavesAParkedBatch() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextBatch(.unimplemented)
+    transport.failNextHello(.unavailable)
+    client.track("a", properties: nil, options: nil)
+    client.flush()
+    scheduler.runCurrent()
+    // Sent, answered unimplemented, and re-asked with no answer: parked.
+    #expect(transport.batchTimes == [0])
+
+    // However often the app flushes, the batch waits for the gate.
+    client.flush()
+    client.flush()
+    scheduler.runCurrent()
+    #expect(transport.batchTimes == [0])
+    // The gate's next settle, its 5 s retry, sends it.
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+
+    #expect(transport.batchTimes == [0, 5_000])
+    #expect(storage.string(forKey: keys.queue) == nil)
+  }
+
   @Test("a batch answered unimplemented while destroy drains is kept for the next launch")
   func unimplementedDuringDestroy() throws {
     let client = try makeClient()

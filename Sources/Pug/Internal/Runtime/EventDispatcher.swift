@@ -132,14 +132,17 @@ final class EventDispatcher: @unchecked Sendable {
     }
   }
 
-  /// Sends every pending event, through a backoff or a parked batch. `completion` runs on the worker once nothing is in
-  /// flight: the queue is empty, a send failed or events hold, and every immediate event has its answer. Disposing runs
-  /// it too.
-  func drain(then completion: @escaping @Sendable () -> Void) {
+  /// Sends every pending event, through a backoff, and through a parked batch when `unpark` is set, as going to the
+  /// background and destroy do; the app's own flush() leaves a parked batch to the gate, so an app that flushes often
+  /// can't resend a batch the server refused. `completion` runs on the worker once nothing is in flight: the queue is
+  /// empty, a send failed or events hold, and every immediate event has its answer. Disposing runs it too.
+  func drain(unpark: Bool = true, then completion: @escaping @Sendable () -> Void) {
     assert(scheduler.isOnWorker)
     drainCompletions.append(completion)
     draining = true
-    parked = false
+    if unpark {
+      parked = false
+    }
     send()
   }
 

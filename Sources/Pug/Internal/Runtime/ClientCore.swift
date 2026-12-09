@@ -294,7 +294,8 @@ final class ClientCore: @unchecked Sendable {
 
   func flush() {
     assert(scheduler.isOnWorker)
-    drainAndPersist()
+    // A parked batch waits for the gate's next settle, however often the app flushes.
+    drainAndPersist(unpark: false)
   }
 
   func setConsent(_ value: Pug.TrackingConsent, at now: Int64) {
@@ -494,10 +495,10 @@ final class ClientCore: @unchecked Sendable {
     isOpen = capture(Pug.Events.appOpen, [:], at: now)
   }
 
-  /// Sends every queued event, backoff or not, and writes storage now and again once the sends and identify calls
-  /// settle, when `settled` runs.
-  private func drainAndPersist(then settled: (@Sendable () -> Void)? = nil) {
-    dispatcher.drain { [self] in
+  /// Sends every queued event, backoff or not, a parked batch too when `unpark` is set, and writes storage now and again
+  /// once the sends and identify calls settle, when `settled` runs.
+  private func drainAndPersist(unpark: Bool = true, then settled: (@Sendable () -> Void)? = nil) {
+    dispatcher.drain(unpark: unpark) { [self] in
       whenIdentifiesSettle { [self] in
         if !isDisposed {
           fileStorage?.sync()
