@@ -3,7 +3,7 @@
 # tools come through SwiftPM, pinned by Package.resolved and Tools/Package.resolved, except Swift
 # itself and buf, which only re-vendoring proto/ needs.
 
-.PHONY: sync-protos proto-latest check-proto-pin protos protoc reference descriptors typed-track check-codegen verify-version fmt lint build test api-dump api-check check ci build-ios test-ios build-sample tsan check-ios docker-image xtool-image xtool-sdk xtool-build-ios
+.PHONY: sync-protos proto-latest check-proto-pin protos protoc reference descriptors typed-track protocol check-codegen verify-version fmt lint build test test-tools api-dump api-check check ci build-ios test-ios build-sample tsan check-ios docker-image xtool-image xtool-sdk xtool-build-ios
 
 # `ci` must run `protos` before `check-codegen` diffs the generated files. Keep everything serial
 # even under `make -jN`.
@@ -32,7 +32,10 @@ EVENT_DESCRIPTORS := Tests/PugTests/Resources/events.binpb
 # gen-track's input keeps the source comments, which the generated docs copy.
 TYPED_TRACK_INPUT := .build/typed-track/events.binpb
 TYPED_TRACK := Sources/Pug/Generated
-GENERATED := $(REFERENCE) $(EVENT_DESCRIPTORS) $(TYPED_TRACK)
+# gen-protocol's input, the version table, and the requirements it writes beside protocol.json.
+PROTOCOL_TABLE := .build/protocol/table.binpb
+PROTOCOL_VERSIONS := Sources/Pug/Internal/Protocol/ProtocolVersions.swift
+GENERATED := $(REFERENCE) $(EVENT_DESCRIPTORS) $(TYPED_TRACK) protocol.json $(PROTOCOL_VERSIONS)
 # The well-known types the SwiftProtobuf runtime is generated from, for protoc's import path.
 WELL_KNOWN_TYPES := .build/checkouts/swift-protobuf/Protos/Sources/SwiftProtobuf
 # protobuf's sources, which swift-protobuf builds protoc from, for the language feature files a
@@ -40,8 +43,8 @@ WELL_KNOWN_TYPES := .build/checkouts/swift-protobuf/Protos/Sources/SwiftProtobuf
 # adds files the others lack: the well-known types still come from the runtime's copies, which differ.
 PROTOBUF_SRC := .build/checkouts/swift-protobuf/Sources/protobuf/protobuf/src
 # What swift-format owns. The reference messages opt out with a swift-format-ignore-file comment;
-# gen-track writes what swift-format would.
-FORMATTED := Package.swift Tools/Package.swift Tools/Sources Sources Tests Examples
+# gen-track and gen-protocol write what swift-format leaves as it is.
+FORMATTED := Package.swift Tools/Package.swift Tools/Sources Tools/Tests Sources Tests Examples
 WARNINGS_AS_ERRORS := -Xswiftc -warnings-as-errors
 EM_DASH := $(shell printf '\342\200\224')
 
@@ -63,7 +66,7 @@ check-proto-pin:
 	  || { echo "proto/ diverges from $(PROTO_COMMIT); re-run 'make sync-protos protos'."; exit 1; }
 
 # Everything generated from proto/.
-protos: reference descriptors typed-track
+protos: reference descriptors typed-track protocol
 
 # protoc and protoc-gen-swift come from the swift-protobuf that Package.resolved pins, so the reference
 # messages match the runtime the tests link. protoc builds from source the first time, which takes a
@@ -93,6 +96,16 @@ typed-track: protoc
 	  --descriptor_set_out=$(TYPED_TRACK_INPUT) \
 	  --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) --proto_path=$(PROTOBUF_SRC) $(EVENT_PROTOS)
 	$(SWIFT) run --package-path Tools -c release gen-track $(TYPED_TRACK_INPUT) $(TYPED_TRACK)
+
+# The packages the SDK asks Hello for, each at its minor: protocol.json names them by hand, and
+# Tools/gen-protocol copies each one's minor from the vendored version table into it and into
+# ProtocolVersions.swift.
+protocol: protoc
+	mkdir -p $(dir $(PROTOCOL_TABLE))
+	"$$($(SWIFT) build -c release --show-bin-path)/protoc" --descriptor_set_out=$(PROTOCOL_TABLE) \
+	  --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) --proto_path=$(PROTOBUF_SRC) \
+	  proto/public/protocol/v1/table.proto
+	$(SWIFT) run --package-path Tools -c release gen-protocol $(PROTOCOL_TABLE) protocol.json $(PROTOCOL_VERSIONS)
 
 # CI gate: the committed generated files must match a fresh `make protos`, new files included.
 check-codegen:
@@ -127,6 +140,10 @@ build:
 test:
 	$(SWIFT) test $(WARNINGS_AS_ERRORS)
 
+# The tools' own tests: how gen-protocol reads the version table and what it writes.
+test-tools:
+	$(SWIFT) test --package-path Tools
+
 # The public API, as api/Pug.api records it: Tools/api-dump renders the symbol graph of the module
 # `build` compiled. After a change to the API, `make api-dump` rewrites the file, to review and commit
 # with the change; `api-check` fails until then. CI's Swift 6.2 writes it, since compilers print some
@@ -150,7 +167,7 @@ api-check: build
 	  || { echo "The public API is not what $(API) records: review the diff, run 'make api-dump' and commit it."; \
 	    exit 1; }
 
-check: verify-version lint build api-check test
+check: verify-version lint build api-check test test-tools
 
 ci: protos check-codegen check
 

@@ -12,7 +12,8 @@ public struct OptionsError: Error, CustomStringConvertible {
 /// The fields of a message that its type does not declare, which is how custom options arrive.
 public struct UnknownFields {
   private var varints: [UInt32: [UInt64]] = [:]
-  private var lengthDelimited: [UInt32: [UInt8]] = [:]
+  // Each occurrence apart, in order.
+  private var lengthDelimited: [UInt32: [ArraySlice<UInt8>]] = [:]
 
   public init(_ data: Data) throws {
     var cursor = Cursor(bytes: Array(data))
@@ -26,8 +27,7 @@ public struct UnknownFields {
         _ = try cursor.take(8)
       case 2:
         let length = try cursor.varint()
-        // A message option given twice merges, which is what parsing the bytes joined does.
-        lengthDelimited[field, default: []].append(contentsOf: try cursor.take(length))
+        lengthDelimited[field, default: []].append(try cursor.take(length))
       case 5:
         _ = try cursor.take(4)
       default:
@@ -37,11 +37,21 @@ public struct UnknownFields {
   }
 
   public func string(_ field: UInt32) -> String? {
-    lengthDelimited[field].map { String(decoding: $0, as: UTF8.self) }
+    joined(field).map { String(decoding: $0, as: UTF8.self) }
   }
 
   public func message(_ field: UInt32) throws -> UnknownFields? {
-    try lengthDelimited[field].map { try UnknownFields(Data($0)) }
+    try joined(field).map { try UnknownFields(Data($0)) }
+  }
+
+  /// Each occurrence apart: a repeated message option.
+  public func messages(_ field: UInt32) throws -> [UnknownFields] {
+    try (lengthDelimited[field] ?? []).map { try UnknownFields(Data($0)) }
+  }
+
+  /// The last varint, nil when absent.
+  public func uint(_ field: UInt32) -> UInt64? {
+    varints[field]?.last
   }
 
   public func bool(_ field: UInt32) -> Bool {
@@ -51,11 +61,16 @@ public struct UnknownFields {
   /// Editions pack repeated enums, options included, so a repeated field may come either way.
   public func repeatedVarints(_ field: UInt32) throws -> [UInt64] {
     var values = varints[field] ?? []
-    var packed = Cursor(bytes: lengthDelimited[field] ?? [])
+    var packed = Cursor(bytes: joined(field) ?? [])
     while !packed.isAtEnd {
       values.append(try packed.varint())
     }
     return values
+  }
+
+  // A message option given twice merges, which is what parsing the bytes joined does.
+  private func joined(_ field: UInt32) -> [UInt8]? {
+    lengthDelimited[field].map { Array($0.joined()) }
   }
 }
 
