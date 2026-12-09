@@ -167,6 +167,8 @@ struct FacadeTests {
     }
     transport.hold()
     facade.track("a", properties: nil, options: nil)
+    // Hello answers first, so the final flush has a send to wait on.
+    scheduler.runCurrent()
     facade.destroy()
     try facade.initialize(projectId: Self.project, options: options)
     // The second client has read consent and is in its final flush, which the third one waits for.

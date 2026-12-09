@@ -6,6 +6,12 @@ import Testing
 struct ClientTests {
   private static let project = "proj_1"
   private static let start: Int64 = 1_760_000_000_000
+  private static let hour: Int64 = 3_600_000
+  private static let holdRecheckMillis: Int64 = 300_000
+
+  // public.protocol.v1.Status, by wire number.
+  private static let served = 1
+  private static let disabled = 3
 
   /// Reads as empty, and fails every write.
   private final class UnwritableStorage: Pug.Storage {
@@ -192,6 +198,8 @@ struct ClientTests {
   @Test("an immediate event is sent on its own")
   func immediate() throws {
     let client = try makeClient()
+    // Hello answers first.
+    scheduler.runCurrent()
 
     client.track("queued", properties: nil, options: nil)
     client.track("urgent", properties: nil, options: Pug.TrackOptions(immediate: true))
@@ -281,6 +289,8 @@ struct ClientTests {
 
     #expect(logger.errors == ["identify() failed (invalid_argument: scripted)"])
     #expect(storage.string(forKey: keys.externalId) == nil)
+    // Only unimplemented asks Hello again.
+    #expect(transport.helloRequests.count == 1)
   }
 
   @Test("identify drops blank and reserved ids")
@@ -338,6 +348,8 @@ struct ClientTests {
   @Test("the last identify called wins, whichever finishes last")
   func lastIdentifyWins() throws {
     let client = try makeClient()
+    // Hello answers first.
+    scheduler.runCurrent()
     transport.hold()
 
     client.identify("user-1", traits: nil)
@@ -406,6 +418,8 @@ struct ClientTests {
   @Test("opting out drops queued events unsent and forgets the identity")
   func optOut() throws {
     let client = try makeClient()
+    // Hello answers first.
+    scheduler.runCurrent()
     client.identify("user-1", traits: nil)
     client.track("a", properties: nil, options: nil)
     scheduler.runCurrent()
@@ -662,6 +676,8 @@ struct ClientTests {
   @Test("destroy sends what is queued and keeps the identity")
   func destroySends() throws {
     let client = try makeClient()
+    // Hello answers first: destroy ends an ask still in flight and sends nothing on it.
+    scheduler.runCurrent()
     client.identify("user-1", traits: nil)
     client.track("a", properties: nil, options: nil)
 
@@ -718,6 +734,8 @@ struct ClientTests {
   @Test("destroy cancels the calls still in flight once it lets go of storage")
   func destroyCancels() throws {
     let client = try makeClient()
+    // Hello answers first.
+    scheduler.runCurrent()
     transport.hold()
     client.identify("user-1", traits: nil)
 
@@ -733,6 +751,8 @@ struct ClientTests {
   @Test("an immediate event that destroy stops waiting for is kept")
   func destroyKeepsImmediate() throws {
     let client = try makeClient()
+    // Hello answers first.
+    scheduler.runCurrent()
     transport.hold()
     client.track("x", properties: nil, options: Pug.TrackOptions(immediate: true))
 
@@ -746,6 +766,8 @@ struct ClientTests {
   @Test("destroy stops waiting for the network after ten seconds and keeps the events")
   func destroyTimesOut() throws {
     let client = try makeClient()
+    // Hello answers first.
+    scheduler.runCurrent()
     transport.hold()
     client.track("a", properties: nil, options: nil)
 
@@ -766,6 +788,8 @@ struct ClientTests {
   func destroyDoesNotRetry() throws {
     transport.batchFailure = .unavailable
     let client = try makeClient()
+    // Hello answers first.
+    scheduler.runCurrent()
     client.track("a", properties: nil, options: nil)
 
     client.destroy()
@@ -780,6 +804,8 @@ struct ClientTests {
   func nextClientSends() throws {
     transport.batchFailure = .unavailable
     let first = try makeClient()
+    // Hello answers first.
+    scheduler.runCurrent()
     first.track("a", properties: nil, options: nil)
     first.destroy()
     scheduler.advanceUntilIdle()
@@ -847,6 +873,398 @@ struct ClientTests {
     )
   }
 
+  @Test("asks Hello once state is restored, without blocking calls")
+  func asksHello() throws {
+    transport.holdHello()
+    let client = try makeClient { $0.batchMaxSize = 1 }
+
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+
+    #expect(transport.helloRequests.count == 1)
+    // The call returned while Hello was in flight, and its event waits in the queue.
+    #expect(transport.batches.isEmpty)
+    #expect(try stored().map(\.kind) == ["a"])
+  }
+
+  @Test("events wait for Hello's first answer, then go")
+  func eventsWaitForHello() throws {
+    transport.holdHello()
+    let client = try makeClient()
+
+    client.track("a", properties: nil, options: nil)
+    client.track("b", properties: nil, options: Pug.TrackOptions(immediate: true))
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+    #expect(transport.batches.isEmpty)
+    transport.releaseHello()
+    scheduler.runCurrent()
+
+    #expect(transport.kinds == [["a", "b"]])
+  }
+
+  @Test("consent denied at launch sends no Hello, and opting in asks at once")
+  func noHelloWhileDenied() throws {
+    let client = try makeClient { $0.defaultTrackingConsent = .denied }
+
+    platform.foreground()
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+    #expect(transport.helloRequests.isEmpty)
+    client.optInTracking()
+    scheduler.runCurrent()
+
+    #expect(transport.helloRequests.count == 1)
+  }
+
+  @Test("opting out pauses Hello, with no re-check and no foreground ask")
+  func optOutPausesHello() throws {
+    transport.answerNextHello(Self.eventsHold())
+    let client = try makeClient()
+    scheduler.runCurrent()
+
+    client.optOutTracking()
+    scheduler.runCurrent()
+    scheduler.advanceTime(by: Self.hour)
+    platform.foreground()
+    scheduler.runCurrent()
+
+    #expect(transport.helloRequests.count == 1)
+  }
+
+  @Test("dryRun sends no Hello")
+  func dryRunSendsNoHello() throws {
+    let client = try makeClient { $0.dryRun = true }
+
+    client.track("a", properties: nil, options: nil)
+    client.identify("user-1", traits: nil)
+    client.optOutTracking()
+    client.optInTracking()
+    platform.foreground()
+    scheduler.advanceUntilIdle()
+
+    #expect(transport.helloRequests.isEmpty)
+  }
+
+  @Test("keeps the latest identify while identify holds, and sends it when the hold ends")
+  func keepsLatestIdentify() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+
+    client.identify("user-1", traits: nil)
+    client.identify("user-2", traits: ["plan": "pro"])
+    scheduler.runCurrent()
+    #expect(transport.identifies.isEmpty)
+    // The hold's re-check finds identify served.
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    let sent = try transport.identifies.single()
+    #expect(sent.externalId == "user-2")
+    #expect(sent.traits == ["plan": .string("pro")])
+    #expect(sent.anonymousId != nil)
+    #expect(storage.string(forKey: keys.externalId) == "user-2")
+  }
+
+  @Test("a kept identify goes once, however often Hello settles after")
+  func keptIdentifyGoesOnce() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+    #expect(transport.identifies.count == 1)
+
+    // An hour on, the next event refreshes the answer, and Hello settles again.
+    scheduler.advanceTime(by: Self.hour)
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+
+    #expect(transport.helloRequests.count == 3)
+    #expect(transport.identifies.count == 1)
+  }
+
+  @Test("reset drops a kept identify")
+  func resetDropsKeptIdentify() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    client.reset()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.isEmpty)
+    #expect(logger.debugs.contains("identify() was dropped: reset() ran while it waited for the server"))
+  }
+
+  @Test("opting out drops a kept identify")
+  func optOutDropsKeptIdentify() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    client.optOutTracking()
+    client.optInTracking()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.isEmpty)
+    #expect(
+      logger.debugs.contains("identify() was dropped: tracking consent was denied while it waited for the server"))
+  }
+
+  @Test("an identify answered unimplemented while identify still runs fails, as before")
+  func unimplementedIdentifyStillRuns() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+
+    // The re-ask finds identify still served: the server refused this call.
+    #expect(transport.helloRequests.count == 2)
+    #expect(logger.errors == ["identify() failed (unimplemented: scripted)"])
+    #expect(storage.string(forKey: keys.externalId) == nil)
+  }
+
+  @Test("an identify answered unimplemented is kept when the re-ask holds")
+  func unimplementedIdentifyKept() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+    transport.answerNextHello(Self.identifyHolds())
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    #expect(transport.identifies.count == 1)
+    #expect(logger.errors.filter { $0.hasPrefix("identify() failed") }.isEmpty)
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.count == 2)
+    #expect(storage.string(forKey: keys.externalId) == "user-1")
+  }
+
+  @Test("an identify answered unimplemented whose re-ask fails is kept")
+  func unimplementedIdentifyReaskFails() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+    transport.failNextHello(.unavailable)
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    #expect(transport.identifies.count == 1)
+    #expect(logger.errors.isEmpty)
+    // No fresh answer decides nothing: it goes again once Hello next settles, on its failure backoff.
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.count == 2)
+    #expect(storage.string(forKey: keys.externalId) == "user-1")
+  }
+
+  @Test("an identify answered unimplemented gives way to a newer identify")
+  func unimplementedIdentifyGivesWay() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+    transport.holdHello()
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    // The re-ask is in flight, on an answer that still lets identify run: the newer call goes out.
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+    transport.answerNextHello(Self.identifyHolds())
+    transport.releaseHello()
+    scheduler.runCurrent()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    // The older call is never sent after the newer one, and giving way is no failure.
+    #expect(transport.identifies.map(\.externalId) == ["user-1", "user-2"])
+    #expect(storage.string(forKey: keys.externalId) == "user-2")
+    #expect(logger.errors.filter { $0.hasPrefix("identify() failed") }.isEmpty)
+  }
+
+  @Test("a kept identify gives way to a newer one that goes out")
+  func keptIdentifyGivesWay() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+    transport.failNextHello(.unavailable)
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    // Kept with no fresh answer; the last answer still lets identify run, so the next call goes out.
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.map(\.externalId) == ["user-1", "user-2"])
+    #expect(storage.string(forKey: keys.externalId) == "user-2")
+    // Kept, then given way: neither is a failure.
+    #expect(logger.errors.isEmpty)
+  }
+
+  @Test("a reset during the re-ask of an identify answered unimplemented drops it")
+  func resetDuringReask() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+    transport.holdHello()
+
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    client.reset()
+    scheduler.runCurrent()
+    transport.answerNextHello(Self.identifyHolds())
+    transport.releaseHello()
+    scheduler.runCurrent()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.count == 1)
+    #expect(logger.debugs.contains("identify() finished after the identity was reset; it was not applied"))
+  }
+
+  @Test("destroy drops a kept identify")
+  func destroyDropsKeptIdentify() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+
+    client.destroy()
+    scheduler.runCurrent()
+
+    #expect(client.teardown.isFinished)
+    #expect(transport.identifies.isEmpty)
+    #expect(logger.debugs.contains("identify() was dropped: Pug was destroyed while it waited for the server"))
+  }
+
+  @Test("destroy during the re-ask of an identify answered unimplemented does not wait for it")
+  func destroyDuringIdentifyReask() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+    transport.holdHello()
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    #expect(transport.helloRequests.count == 2)
+
+    client.destroy()
+    scheduler.runCurrent()
+
+    // Destroy ends the hanging ask: the call settles with no fresh answer, is kept, and goes with the client.
+    #expect(client.teardown.isFinished)
+    #expect(logger.debugs.contains("identify() was dropped: Pug was destroyed while it waited for the server"))
+    #expect(logger.errors.isEmpty)
+  }
+
+  @Test("a batch answered unimplemented whose re-ask fails is kept")
+  func unimplementedBatchReaskFails() throws {
+    let client = try makeClient { $0.batchMaxSize = 1 }
+    scheduler.runCurrent()
+    transport.batchFailure = .unimplemented
+    for _ in 0..<7 {
+      transport.failNextHello(.unavailable)
+    }
+
+    client.track("a", properties: nil, options: nil)
+    scheduler.advanceTime(by: 105_000)
+    scheduler.runCurrent()
+
+    // The batch goes again each time Hello settles, never at once. Each round counts two failed asks, the scheduled one
+    // and the immediate re-ask, so the gaps grow fourfold: 5 s, 20 s, 80 s.
+    #expect(transport.batchTimes == [0, 5_000, 25_000, 105_000])
+    #expect(try stored().map(\.kind) == ["a"])
+    #expect(logger.errors.isEmpty)
+    #expect(
+      logger.warnings == [
+        "Sending 1 event failed (unimplemented: scripted); retrying once Hello is asked again. "
+          + "Until a send succeeds, failures are logged at debug level"
+      ]
+    )
+  }
+
+  @Test("a batch answered unimplemented while destroy drains is kept for the next launch")
+  func unimplementedDuringDestroy() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextBatch(.unimplemented)
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+
+    client.destroy()
+    scheduler.runCurrent()
+
+    // Destroy asks Hello nothing more, so the re-ask brings no answer and the batch stays.
+    #expect(client.teardown.isFinished)
+    #expect(transport.helloRequests.count == 1)
+    #expect(try stored().map(\.kind) == ["a"])
+  }
+
+  @Test("destroy before the first answer keeps events on disk")
+  func destroyBeforeFirstAnswer() throws {
+    let client = try makeClient()
+    client.track("a", properties: nil, options: nil)
+
+    client.destroy()
+    scheduler.runCurrent()
+
+    // destroy ignores the answer in flight, so nothing decides the final flush: the events wait.
+    #expect(client.teardown.isFinished)
+    #expect(transport.batches.isEmpty)
+    #expect(try stored().map(\.kind) == ["a"])
+  }
+
+  @Test("destroy during a re-ask whose Hello hangs does not wait for it")
+  func destroyDuringHangingReask() throws {
+    let client = try makeClient()
+    scheduler.runCurrent()
+    transport.failNextBatch(.unimplemented)
+    transport.holdHello()
+    client.track("a", properties: nil, options: nil)
+    client.flush()
+    scheduler.runCurrent()
+    #expect(transport.helloRequests.count == 2)
+
+    client.destroy()
+    scheduler.runCurrent()
+
+    // Destroy ends the hanging ask: the re-ask brings no answer, and the batch stays for the next launch.
+    #expect(client.teardown.isFinished)
+    #expect(try stored().map(\.kind) == ["a"])
+    #expect(logger.warnings == ["Sending 1 event failed (unimplemented: scripted); kept in the queue"])
+  }
+
+  @Test("destroy while events hold keeps them stored and does not wait for Hello")
+  func destroyWhileHeld() throws {
+    transport.holdHello()
+    let client = try makeClient()
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+
+    client.destroy()
+    scheduler.runCurrent()
+    #expect(client.teardown.isFinished)
+    #expect(try stored().map(\.kind) == ["a"])
+    #expect(transport.batches.isEmpty)
+    transport.releaseHello()
+    _ = try makeClient(after: client.teardown)
+    scheduler.runCurrent()
+
+    #expect(transport.kinds == [["a"]])
+  }
+
   private func makeClient(
     after previous: Teardown? = nil,
     platform: FakePlatform? = nil,
@@ -885,6 +1303,21 @@ struct ClientTests {
       occurTimeMillis: Self.start,
       autoProperties: [:],
       customProperties: [:]
+    )
+  }
+
+  // Hello's answer from a server that serves events but not yet profiles, so identify holds.
+  private static func identifyHolds() -> Result<HelloResponse, TransportError> {
+    .success(HelloResponse(packages: [ProtocolPackage(name: Packages.events, minor: 1, status: served, sunset: "")]))
+  }
+
+  // ... and from one that disabled events, so they hold.
+  private static func eventsHold() -> Result<HelloResponse, TransportError> {
+    .success(
+      HelloResponse(packages: [
+        ProtocolPackage(name: Packages.events, minor: 1, status: disabled, sunset: ""),
+        ProtocolPackage(name: Packages.profiles, minor: 1, status: served, sunset: ""),
+      ])
     )
   }
 }

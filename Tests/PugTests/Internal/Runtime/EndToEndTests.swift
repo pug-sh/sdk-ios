@@ -12,7 +12,7 @@ final class EndToEndTests {
   private let logger = RecordingLogger()
 
   init() throws {
-    server = try StubServer()
+    server = try StubServer(helloAnswer: try Self.servedHello())
   }
 
   deinit {
@@ -28,6 +28,10 @@ final class EndToEndTests {
     client.track("add_to_cart", properties: ["price": 9.99], options: nil)
     client.track("purchase", properties: nil, options: nil)
 
+    // Hello is asked first, and the events wait for its answer.
+    let hello = try await poll { server.requests.first }
+    #expect(hello.url?.path == HTTPTransport.helloPath)
+    #expect(try Public_Protocol_V1_HelloRequest(serializedBytes: hello.body).sdk == "sdk-ios")
     let request = try await request(0)
     #expect(request.url?.path == "/sdk.events.v1.EventsService/BatchCreate")
     let events = try Sdk_Events_V1_BatchCreateRequest(serializedBytes: request.body).events
@@ -115,14 +119,24 @@ final class EndToEndTests {
     server.enqueueProtobuf(try response.serializedBytes())
   }
 
-  /// The `index`th request the server saw, waiting up to ten seconds for it.
+  /// The `index`th request the server saw other than Hello, which it answers on its own, waiting up to ten seconds for
+  /// it.
   private func request(_ index: Int) async throws -> StubServer.Request {
-    try await poll { server.requests.dropFirst(index).first }
+    try await poll { server.requests.filter { $0.url?.path != HTTPTransport.helloPath }.dropFirst(index).first }
   }
 
   // The link lands on the worker after the answer, so it can trail the server seeing the request.
   private func linked(_ storage: Pug.MemoryStorage) async throws {
     _ = try await poll { storage.string(forKey: StorageKeys(projectId: Self.project).externalId) }
+  }
+
+  // Hello's answer from a server that serves every package this release requires, at the minor it requires.
+  private static func servedHello() throws -> [UInt8] {
+    try ReferenceMessages.helloAnswer(
+      ProtocolVersions.requires.sortedByUTF16Key().map {
+        ReferenceMessages.protocolPackage($0.key, minor: UInt32($0.value), status: .served)
+      }
+    ).serializedBytes()
   }
 
   private func destroy(_ client: Client) async {

@@ -8,7 +8,8 @@ import FoundationNetworking
 #endif
 
 /// A scripted server behind `StubProtocol`: requests to `endpoint` are recorded and answered with the replies queued by
-/// `enqueue`, in order. Each server has a host of its own, so tests run in parallel.
+/// `enqueue`, in order, except that given a `helloAnswer` it answers every `Hello` with that on its own. Each server
+/// has a host of its own, so tests run in parallel.
 final class StubServer: Sendable {
   enum Reply: Sendable {
     case response(status: Int, headers: [String: String], body: [UInt8])
@@ -35,9 +36,12 @@ final class StubServer: Sendable {
 
   let endpoint: URL
   private let host: String
+  private let helloAnswer: [UInt8]?
   private let state = Locked(State())
 
-  init() throws {
+  /// `helloAnswer` is the body of a `HelloResponse`.
+  init(helloAnswer: [UInt8]? = nil) throws {
+    self.helloAnswer = helloAnswer
     host = UUID().uuidString.lowercased() + ".stub"
     endpoint = try #require(URL(string: "http://\(host)"))
     Self.servers.withLock { $0[host] = self }
@@ -80,6 +84,9 @@ final class StubServer: Sendable {
   fileprivate func reply(to request: Request) -> Reply {
     state.withLock { state in
       state.requests.append(request)
+      if let helloAnswer, request.url?.path == HTTPTransport.helloPath {
+        return .response(status: 200, headers: ["Content-Type": "application/proto"], body: helloAnswer)
+      }
       return state.replies.isEmpty ? Reply.failure(URLError(.resourceUnavailable)) : state.replies.removeFirst()
     }
   }

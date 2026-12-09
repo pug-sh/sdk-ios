@@ -1,6 +1,6 @@
 /// A client's state, confined to the worker: restored once the last client's teardown is over, then changed only by the
-/// client's ops and the answers to its requests. Besides identity, consent and delivery, it holds the foreground state
-/// (`app_open`, `app_close`) and the current screen (`$url`, `$referrer`).
+/// client's ops and the answers to its requests. Besides identity, consent, delivery and the server's Hello, it holds the
+/// foreground state (`app_open`, `app_close`) and the current screen (`$url`, `$referrer`).
 final class ClientCore: @unchecked Sendable {
   private let configuration: Configuration
   private let logger: SafeLogger
@@ -12,13 +12,17 @@ final class ClientCore: @unchecked Sendable {
   private let autoProperties: any AutoProperties
   private let installs: InstallTracker
   private let identity: Identity
+  private let hello: Hello
   private let dispatcher: EventDispatcher
   private let consent: TrackingConsentController
   private var isDisposed = false
   private var identifyCalls = 0
   private var linkedIdentifyCall = 0
+  // Counts the identify calls sent and not yet settled, an answer and the re-ask it may start included.
   private var identifiesInFlight = 0
   private var identifiesSettled: [() -> Void] = []
+  // The latest identify() while the server can't take it yet, sent once it can. Not in flight: nothing waits for it.
+  private var keptIdentify: PendingIdentify?
   // The app as the worker sees it: whether it is on screen, and whether this visit's app_open was captured, which
   // app_close must follow.
   private var isVisible = false
@@ -99,6 +103,13 @@ final class ClientCore: @unchecked Sendable {
       idleTimeoutMillis: configuration.sessionIdleTimeoutMillis,
       maxDurationMillis: configuration.sessionMaxDurationMillis
     )
+    let hello = Hello(
+      transport: transport,
+      logger: logger,
+      scheduler: scheduler,
+      queueCap: configuration.batchMaxQueueSize,
+      random: random
+    )
     let queue = EventQueue(
       storage: storage, key: keys.queue, logger: logger, maxQueueSize: configuration.batchMaxQueueSize)
     let dispatcher = EventDispatcher(
@@ -109,7 +120,7 @@ final class ClientCore: @unchecked Sendable {
       maxSize: configuration.batchMaxSize,
       maxWaitMillis: configuration.batchMaxWaitMillis,
       random: random,
-      gate: OpenGate()
+      gate: hello
     )
     self.configuration = configuration
     self.logger = logger
@@ -121,7 +132,9 @@ final class ClientCore: @unchecked Sendable {
     self.autoProperties = autoProperties
     self.installs = installs
     self.identity = identity
+    self.hello = hello
     self.dispatcher = dispatcher
+    hello.onChange { [weak self] in self?.helloChanged() }
   }
 
   var trackingConsent: Pug.TrackingConsent {
@@ -144,6 +157,10 @@ final class ClientCore: @unchecked Sendable {
     // Dated at initialize: the launch's app_open was dated on the main thread, and may precede this.
     installs.emit { kind, properties in captureInstall(kind, properties, at: startTime) }
     dispatcher.start()
+    // Asked once state is restored; no call waits for the answer, and what may not run yet waits.
+    if consent.isGranted, !configuration.dryRun {
+      hello.start()
+    }
     if configuration.dryRun {
       logger.warning("dryRun is on: events and identify() are logged, never sent")
     }
@@ -206,15 +223,19 @@ final class ClientCore: @unchecked Sendable {
       anonymousId: identity.externalId == nil ? anonymousId : nil
     )
     identifyCalls &+= 1
-    let call = identifyCalls
-    identifiesInFlight += 1
-    transport.identify(request) { [self] result in
-      scheduler.run { [self] in identified(externalId, anonymousId: anonymousId, call: call, result) }
+    let identify = PendingIdentify(request: request, anonymousId: anonymousId, call: identifyCalls)
+    // The latest call stands: it replaces a kept one, and is kept itself while identify holds.
+    keptIdentify = nil
+    if hello.allows(Packages.profiles) {
+      send(identify)
+    } else {
+      keptIdentify = identify
     }
   }
 
   func reset(at now: Int64) {
     assert(scheduler.isOnWorker)
+    dropKeptIdentify("reset() ran")
     if consent.isGranted {
       identity.reset(at: now)
       // Queued events keep the outgoing user's distinct id: send them rather than hold them.
@@ -286,7 +307,12 @@ final class ClientCore: @unchecked Sendable {
     if value == .denied {
       // The identity that saw this visit's app_open is gone; the next visit opens afresh.
       isOpen = false
+      hello.pause()
+      dropKeptIdentify("tracking consent was denied")
     } else if !wasGranted {
+      if !configuration.dryRun {
+        hello.start()
+      }
       // What a launch would have tracked, had consent allowed it then.
       installs.emit { kind, properties in captureInstall(kind, properties, at: now) }
       if isVisible {
@@ -301,6 +327,7 @@ final class ClientCore: @unchecked Sendable {
   func enterForeground(at now: Int64) {
     assert(scheduler.isOnWorker)
     isVisible = true
+    hello.foreground()
     open(at: now)
   }
 
@@ -329,13 +356,20 @@ final class ClientCore: @unchecked Sendable {
         dispose(then: finished)
       }
     }
+    // Nothing is asked from here on, and the ask in flight ends, so destroy never waits for Hello: a send or identify
+    // waiting on its re-ask settles now, with no fresh answer, and is kept for the next launch, while the last answer
+    // decides the final flush, whose sends run on a later turn. Closed only once the drain has started, which would
+    // otherwise send again the batch this parks.
+    hello.close()
   }
 
   // Runs once, whichever of the network and the deadline comes first: disposing completes the drain as well.
   private func dispose(then finished: @Sendable () -> Void) {
     guard !isDisposed else { return }
     isDisposed = true
+    hello.destroy()
     dispatcher.dispose()
+    dropKeptIdentify("Pug was destroyed")
     // Answers from here on are ignored, so an identify the server applied later would go unrecorded.
     transport.cancelAll()
     fileStorage?.sync()
@@ -347,35 +381,83 @@ final class ClientCore: @unchecked Sendable {
     finished()
   }
 
-  private func identified(
-    _ externalId: String,
-    anonymousId: String,
-    call: Int,
-    _ result: Result<Void, TransportError>
-  ) {
+  private func send(_ identify: PendingIdentify) {
+    identifiesInFlight += 1
+    transport.identify(identify.request) { [self] result in
+      scheduler.run { [self] in identified(identify, result) }
+    }
+  }
+
+  private func identified(_ identify: PendingIdentify, _ result: Result<Void, TransportError>) {
     switch result {
+    // Answered unimplemented, the server may have changed under the app: Hello is asked again before anything is
+    // dropped.
+    case .failure(let failure) where failure.code == .unimplemented:
+      hello.recheck { [self] fresh in
+        if !keptAfterUnimplemented(identify, fresh: fresh) {
+          logger.error("identify() failed (\(failure))", error: failure.underlying)
+        }
+        identifySettled()
+      }
+      return
     case .failure(let failure):
       logger.error("identify() failed (\(failure))", error: failure.underlying)
     case .success where isDisposed:
       break
     // A reset() or an opt-out during the request: linking now would bring back the identity the host just cleared.
-    case .success where !identity.isCurrentAnonymousId(anonymousId):
+    case .success where !identity.isCurrentAnonymousId(identify.anonymousId):
       logger.debug("identify() finished after the identity was reset; it was not applied")
-    case .success where call < linkedIdentifyCall:
+    case .success where identify.call < linkedIdentifyCall:
       logger.debug("identify() finished after a later identify(); the later one stands")
     case .success:
-      identity.link(externalId)
-      linkedIdentifyCall = call
+      identity.link(identify.request.externalId)
+      linkedIdentifyCall = identify.call
       logger.debug("identify() succeeded")
     }
-    identifiesInFlight -= 1
-    if identifiesInFlight == 0 {
-      let settled = identifiesSettled
-      identifiesSettled.removeAll()
-      for work in settled {
-        work()
-      }
+    identifySettled()
+  }
+
+  // Returns false when a fresh answer lets identify run, so the call failed. Otherwise the call is kept: identify now
+  // holds, or the re-ask brought no answer, which leaves only the one the unimplemented contradicted. A reset(), an
+  // opt-out or a later identify() meanwhile settles it instead.
+  private func keptAfterUnimplemented(_ identify: PendingIdentify, fresh: Bool) -> Bool {
+    if fresh, hello.allows(Packages.profiles) {
+      return false
     }
+    if !identity.isCurrentAnonymousId(identify.anonymousId) {
+      logger.debug("identify() finished after the identity was reset; it was not applied")
+    } else if identify.call != identifyCalls {
+      logger.debug("identify() finished after a later identify(); the later one stands")
+    } else {
+      // The ask that settled the re-ask already ran the change listener, so the call waits for the next one.
+      keptIdentify = identify
+    }
+    return true
+  }
+
+  private func identifySettled() {
+    identifiesInFlight -= 1
+    guard identifiesInFlight == 0 else { return }
+    let settled = identifiesSettled
+    identifiesSettled.removeAll()
+    for work in settled {
+      work()
+    }
+  }
+
+  // Hello settled, answered or not: queued events go if they may, a parked batch with them, and so does a kept
+  // identify.
+  private func helloChanged() {
+    dispatcher.gateChanged()
+    guard let kept = keptIdentify, hello.allows(Packages.profiles) else { return }
+    keptIdentify = nil
+    send(kept)
+  }
+
+  private func dropKeptIdentify(_ reason: String) {
+    guard keptIdentify != nil else { return }
+    keptIdentify = nil
+    logger.debug("identify() was dropped: \(reason) while it waited for the server")
   }
 
   private func whenIdentifiesSettle(_ work: @escaping () -> Void) {
@@ -427,6 +509,13 @@ final class ClientCore: @unchecked Sendable {
   }
 }
 
+/// One identify() call: what it sends, the anonymous id it was made under, and its place among the calls.
+private struct PendingIdentify: Sendable {
+  let request: IdentifyRequest
+  let anonymousId: String
+  let call: Int
+}
+
 /// What opting out purges.
 private struct Purge: ConsentPurge {
   let identity: Identity
@@ -446,17 +535,5 @@ private struct Purge: ConsentPurge {
 
   func forgetIdentity() {
     identity.clear()
-  }
-}
-
-// Every package runs until the client asks the server's Hello. A re-ask lets events run again, so a send answered
-// unimplemented is dropped, as before Hello.
-private final class OpenGate: Gate {
-  func allows(_ packageName: String) -> Bool {
-    true
-  }
-
-  func recheck(then settled: @escaping (_ fresh: Bool) -> Void) {
-    settled(true)
   }
 }
