@@ -211,6 +211,15 @@ struct WireTests {
     #expect(try Wire.decodeHelloResponse(answer) == HelloResponse(packages: decodedHelloPackages))
   }
 
+  @Test("a hello response reads the largest minor as itself, never as negative")
+  func helloResponseLargestMinor() throws {
+    let answer = ReferenceMessages.helloAnswer([
+      ReferenceMessages.protocolPackage("sdk.events.v1", minor: UInt32.max, status: .served)
+    ])
+
+    #expect(try Wire.decodeHelloResponse(answer.serializedBytes()).packages.map(\.minor) == [4_294_967_295])
+  }
+
   // A duplicate entry, a status this release doesn't know (9), and a package with neither minor nor status.
   private let helloPackages = [
     ReferenceMessages.protocolPackage("sdk.events.v1", minor: 3, status: .served),
