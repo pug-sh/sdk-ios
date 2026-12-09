@@ -22,6 +22,7 @@ final class FakeTransport: Transport {
     var held: [PendingWork] = []
     var cancels = 0
     var helloRequests: [HelloRequest] = []
+    var helloTimes: [Int64] = []
     var helloAnswers: [Result<HelloResponse, TransportError>] = []
     var holdingHello = false
     var heldHellos: [HeldHello] = []
@@ -53,6 +54,11 @@ final class FakeTransport: Transport {
 
   var helloRequests: [HelloRequest] {
     state.withLock { $0.helloRequests }
+  }
+
+  /// When each `Hello` was asked, by `now`.
+  var helloTimes: [Int64] {
+    state.withLock { $0.helloTimes }
   }
 
   /// How many times the calls in flight were cancelled.
@@ -147,8 +153,10 @@ final class FakeTransport: Transport {
   }
 
   func hello(_ request: HelloRequest, completion: @escaping @Sendable (Result<HelloResponse, TransportError>) -> Void) {
+    let time = now()
     let holding = state.withLock { state in
       state.helloRequests.append(request)
+      state.helloTimes.append(time)
       if state.holdingHello {
         state.heldHellos.append(HeldHello(request: request, completion: completion))
       }
