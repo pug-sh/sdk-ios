@@ -21,6 +21,11 @@ struct SafeLogger: Sendable {
     }
   }
 
+  /// Never gated by debug logging. A logger without its own `info(_:)` gets the message at debug.
+  func info(_ message: String) {
+    delegate.info(message)
+  }
+
   func warning(_ message: String, error: (any Error)? = nil) {
     delegate.warning(message, error: error)
   }
@@ -36,12 +41,17 @@ struct SafeLogger: Sendable {
 struct SystemLogger: Pug.Logger {
   private enum Level {
     case debug
+    case info
     case warning
     case error
   }
 
   func debug(_ message: String) {
     emit(.debug, message)
+  }
+
+  func info(_ message: String) {
+    emit(.info, message)
   }
 
   func warning(_ message: String, error: (any Error)?) {
@@ -63,6 +73,8 @@ struct SystemLogger: Pug.Logger {
     switch level {
     case .debug:
       log.debug("\(line, privacy: .public)")
+    case .info:
+      log.info("\(line, privacy: .public)")
     case .warning:
       log.warning("\(line, privacy: .public)")
     case .error:
