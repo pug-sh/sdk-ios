@@ -16,9 +16,11 @@ let package = Package(
   ],
   targets: [
     .executableTarget(name: "api-dump"),
+    // Reads custom options from the unknown fields of a descriptor's options message.
+    .target(name: "ProtoOptions"),
     .executableTarget(
       name: "gen-track",
-      dependencies: [.product(name: "SwiftProtobuf", package: "swift-protobuf")]
+      dependencies: ["ProtoOptions", .product(name: "SwiftProtobuf", package: "swift-protobuf")]
     ),
   ]
 )

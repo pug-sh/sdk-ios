@@ -1,4 +1,5 @@
 import Foundation
+import ProtoOptions
 import SwiftProtobuf
 
 struct CatalogError: Error, CustomStringConvertible {

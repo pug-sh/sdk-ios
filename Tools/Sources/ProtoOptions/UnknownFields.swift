@@ -1,11 +1,20 @@
 import Foundation
 
+/// A malformed options message.
+public struct OptionsError: Error, CustomStringConvertible {
+  public let description: String
+
+  public init(_ description: String) {
+    self.description = description
+  }
+}
+
 /// The fields of a message that its type does not declare, which is how custom options arrive.
-struct UnknownFields {
+public struct UnknownFields {
   private var varints: [UInt32: [UInt64]] = [:]
   private var lengthDelimited: [UInt32: [UInt8]] = [:]
 
-  init(_ data: Data) throws {
+  public init(_ data: Data) throws {
     var cursor = Cursor(bytes: Array(data))
     while !cursor.isAtEnd {
       let tag = try cursor.varint()
@@ -22,25 +31,25 @@ struct UnknownFields {
       case 5:
         _ = try cursor.take(4)
       default:
-        throw CatalogError("unsupported wire type \(tag & 7) in options")
+        throw OptionsError("unsupported wire type \(tag & 7) in options")
       }
     }
   }
 
-  func string(_ field: UInt32) -> String? {
+  public func string(_ field: UInt32) -> String? {
     lengthDelimited[field].map { String(decoding: $0, as: UTF8.self) }
   }
 
-  func message(_ field: UInt32) throws -> UnknownFields? {
+  public func message(_ field: UInt32) throws -> UnknownFields? {
     try lengthDelimited[field].map { try UnknownFields(Data($0)) }
   }
 
-  func bool(_ field: UInt32) -> Bool {
+  public func bool(_ field: UInt32) -> Bool {
     varints[field]?.last == 1
   }
 
   /// Editions pack repeated enums, options included, so a repeated field may come either way.
-  func repeatedVarints(_ field: UInt32) throws -> [UInt64] {
+  public func repeatedVarints(_ field: UInt32) throws -> [UInt64] {
     var values = varints[field] ?? []
     var packed = Cursor(bytes: lengthDelimited[field] ?? [])
     while !packed.isAtEnd {
@@ -65,7 +74,7 @@ private struct Cursor {
   mutating func varint() throws -> UInt64 {
     var value: UInt64 = 0
     for shift in stride(from: 0, to: 64, by: 7) {
-      guard position < bytes.count else { throw CatalogError("truncated options") }
+      guard position < bytes.count else { throw OptionsError("truncated options") }
       let byte = bytes[position]
       position += 1
       value |= UInt64(byte & 0x7F) << UInt64(shift)
@@ -73,11 +82,11 @@ private struct Cursor {
         return value
       }
     }
-    throw CatalogError("a varint in options is too long")
+    throw OptionsError("a varint in options is too long")
   }
 
   mutating func take(_ count: UInt64) throws -> ArraySlice<UInt8> {
-    guard count <= UInt64(bytes.count - position) else { throw CatalogError("truncated options") }
+    guard count <= UInt64(bytes.count - position) else { throw OptionsError("truncated options") }
     let end = position + Int(count)
     defer { position = end }
     return bytes[position..<end]
