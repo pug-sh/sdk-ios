@@ -108,7 +108,8 @@ final class ClientCore: @unchecked Sendable {
       scheduler: scheduler,
       maxSize: configuration.batchMaxSize,
       maxWaitMillis: configuration.batchMaxWaitMillis,
-      random: random
+      random: random,
+      gate: OpenGate()
     )
     self.configuration = configuration
     self.logger = logger
@@ -445,5 +446,17 @@ private struct Purge: ConsentPurge {
 
   func forgetIdentity() {
     identity.clear()
+  }
+}
+
+// Every package runs until the client asks the server's Hello. A re-ask lets events run again, so a send answered
+// unimplemented is dropped, as before Hello.
+private final class OpenGate: Gate {
+  func allows(_ packageName: String) -> Bool {
+    true
+  }
+
+  func recheck(then settled: @escaping (_ fresh: Bool) -> Void) {
+    settled(true)
   }
 }

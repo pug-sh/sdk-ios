@@ -10,6 +10,7 @@ import FoundationNetworking
 struct EventDispatcherTests {
   private static let key = "__pug_proj_1_queue__"
   private static let minute: Int64 = 60_000
+  private static let hour: Int64 = 60 * minute
 
   private let scheduler: TestScheduler
   private let transport: FakeTransport
@@ -547,7 +548,449 @@ struct EventDispatcherTests {
     #expect(dispatcher.undelivered == 3)
   }
 
-  private func makeDispatcher(maxSize: Int = 3, maxWaitMillis: Int64 = 5_000, random: Double = 0.5) -> EventDispatcher {
+  @Test("held events are kept and nothing is sent")
+  func heldEventsAreKept() throws {
+    let dispatcher = makeDispatcher(gate: FakeGate(open: false))
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+
+    #expect(transport.batches.isEmpty)
+    #expect(try stored() == events(0..<3))
+  }
+
+  @Test("a held immediate event joins the queue")
+  func heldImmediateEvent() throws {
+    let dispatcher = makeDispatcher(gate: FakeGate(open: false))
+
+    dispatcher.sendNow(event(0))
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+
+    #expect(transport.batches.isEmpty)
+    #expect(try stored() == [event(0)])
+  }
+
+  @Test("the batch timer finds events held and starts no timer of its own")
+  func batchTimerFindsEventsHeld() throws {
+    let gate = FakeGate()
+    let dispatcher = makeDispatcher(gate: gate)
+
+    dispatcher.enqueue(event(0))
+    gate.open = false
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+    let consulted = gate.asked.count
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+
+    #expect(transport.batches.isEmpty)
+    #expect(gate.asked.count == consulted)
+    #expect(try stored() == [event(0)])
+  }
+
+  @Test("flush and drain while held send nothing and keep the queue")
+  func flushAndDrainWhileHeld() throws {
+    let dispatcher = makeDispatcher(gate: FakeGate(open: false))
+
+    events(0..<2).forEach(dispatcher.enqueue)
+    dispatcher.flush()
+    let drained = drain(dispatcher)
+    scheduler.runCurrent()
+
+    #expect(drained.withLock { $0 })
+    #expect(transport.batches.isEmpty)
+    #expect(try stored() == events(0..<2))
+  }
+
+  @Test("once the gate lets events run, flush sends the queue")
+  func flushOnceEventsRun() {
+    let gate = FakeGate(open: false)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    events(0..<2).forEach(dispatcher.enqueue)
+    gate.open = true
+    // No timer started while events held: the flush that follows the gate's change sends them.
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+    #expect(transport.batches.isEmpty)
+    dispatcher.flush()
+    scheduler.runCurrent()
+
+    #expect(transport.batches == [events(0..<2)])
+    #expect(storage.string(forKey: Self.key) == nil)
+  }
+
+  @Test("restored events start no timer while held")
+  func restoredEventsWhileHeld() throws {
+    makeQueue().push(event(0))
+    let gate = FakeGate(open: false)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    dispatcher.start()
+    gate.open = true
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+
+    #expect(transport.batches.isEmpty)
+    #expect(try stored() == [event(0)])
+  }
+
+  @Test("a batch held after a failed send goes out at the next flush once events run")
+  func heldAfterAFailedSend() {
+    let gate = FakeGate()
+    gate.openAfterRecheck = false
+    transport.failNextBatch(.unavailable)
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000, gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    // The retry is answered unimplemented, and the re-ask holds events: the server answered, so the backoff is over.
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+    #expect(transport.batches.count == 2)
+    gate.open = true
+    dispatcher.flush()
+    scheduler.runCurrent()
+
+    #expect(transport.batches.count == 3)
+    #expect(storage.string(forKey: Self.key) == nil)
+  }
+
+  @Test("events whose retry came due while they held go when the gate settles open")
+  func retryDueWhileHeld() {
+    let gate = FakeGate()
+    transport.failNextBatch(.unavailable)
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000, gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    #expect(transport.batches.count == 1)
+    // Hello holds events before the retry comes due, so the retry sends nothing and starts no timer.
+    gate.open = false
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+    #expect(transport.batches.count == 1)
+    gate.open = true
+    dispatcher.gateChanged()
+    scheduler.runCurrent()
+
+    #expect(transport.batches.count == 2)
+    #expect(storage.string(forKey: Self.key) == nil)
+  }
+
+  @Test("the gate settling while a retry is waited out leaves the send to the retry")
+  func gateSettlesDuringARetryWait() {
+    transport.failNextBatch(.unavailable)
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    dispatcher.gateChanged()
+    scheduler.runCurrent()
+    #expect(transport.batches.count == 1)
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+
+    #expect(transport.batches.count == 2)
+  }
+
+  @Test("a batch answered unimplemented is kept when the re-ask holds events")
+  func unimplementedBatchKeptWhenHeld() throws {
+    let gate = FakeGate()
+    gate.openAfterRecheck = false
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+
+    #expect(transport.batches.count == 1)
+    #expect(gate.rechecks == 1)
+    #expect(try stored() == events(0..<3))
+    #expect(dispatcher.undelivered == 3)
+    // The gate logs the hold; the dispatcher adds nothing.
+    #expect(logger.errors + logger.warnings == [])
+  }
+
+  @Test("a batch answered unimplemented while events still run is dropped, as before")
+  func unimplementedBatchDroppedWhileEventsRun() {
+    let gate = FakeGate()
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.advanceUntilIdle()
+
+    #expect(transport.batches.count == 1)
+    #expect(gate.rechecks == 1)
+    #expect(storage.string(forKey: Self.key) == nil)
+    #expect(logger.errors == ["3 events dropped: rejected by the server (unimplemented: scripted)"])
+  }
+
+  @Test("a batch whose re-ask brings no fresh answer waits for the gate to settle")
+  func parkedBatchWaitsForTheGate() throws {
+    let gate = FakeGate()
+    gate.recheckFails = true
+    transport.batchFailure = .unimplemented
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000, gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    // No fresh answer: the last one is what the unimplemented contradicted, so it drops nothing. The batch starts no
+    // timer, and neither newer events, their size nor a flush wakes it.
+    events(3..<6).forEach(dispatcher.enqueue)
+    dispatcher.flush()
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+    #expect(transport.batchTimes == [0])
+    dispatcher.gateChanged()
+    scheduler.runCurrent()
+
+    // Only the gate wakes it, and it goes first, ahead of the newer events.
+    #expect(transport.batchTimes == [0, Self.hour])
+    #expect(transport.batches.last == events(0..<3))
+    #expect(gate.rechecks == 2)
+    #expect(try stored() == events(0..<6))
+    #expect(logger.errors.isEmpty)
+    #expect(
+      logger.warnings == [
+        "Sending 3 events failed (unimplemented: scripted); retrying once Hello is asked again. "
+          + "Until a send succeeds, failures are logged at debug level"
+      ]
+    )
+  }
+
+  @Test("a drain sends a parked batch")
+  func drainSendsAParkedBatch() {
+    let gate = FakeGate()
+    gate.recheckFails = true
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    let drained = drain(dispatcher)
+    scheduler.runCurrent()
+
+    #expect(transport.batches == [events(0..<3), events(0..<3)])
+    #expect(dispatcher.undelivered == 0)
+    #expect(drained.withLock { $0 })
+  }
+
+  @Test("a purge lets go of a parked batch")
+  func purgeLetsGoOfAParkedBatch() {
+    let gate = FakeGate()
+    gate.recheckFails = true
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000, gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    #expect(dispatcher.clear() == 3)
+    dispatcher.enqueue(event(3))
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+
+    // Nothing is left parked: the next event goes on the usual timer.
+    #expect(transport.batches == [events(0..<3), [event(3)]])
+  }
+
+  @Test("an immediate event whose re-ask brings no fresh answer waits with the queue")
+  func parkedImmediateEvent() {
+    let gate = FakeGate()
+    gate.recheckFails = true
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    dispatcher.sendNow(event(0))
+    scheduler.runCurrent()
+    dispatcher.sendNow(event(1))
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+    #expect(transport.batches == [[event(0)]])
+    dispatcher.gateChanged()
+    scheduler.runCurrent()
+
+    #expect(transport.batches == [[event(0)], [event(0), event(1)]])
+  }
+
+  @Test("a parked batch goes at the gate's next settle even while failures are counted")
+  func parkedBatchGoesWhileFailuresAreCounted() {
+    let gate = FakeGate()
+    gate.recheckFails = true
+    transport.failNextBatch(.unavailable)
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000, gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+    // The retry at 5 s was answered unimplemented, and its re-ask brought nothing, so it parked.
+    dispatcher.gateChanged()
+    scheduler.runCurrent()
+
+    #expect(transport.batchTimes == [0, 5_000, 5_000])
+    #expect(dispatcher.undelivered == 0)
+  }
+
+  @Test("an immediate event answered unimplemented joins the queue when the re-ask holds events")
+  func unimplementedImmediateEventHeld() throws {
+    let gate = FakeGate()
+    gate.openAfterRecheck = false
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    dispatcher.sendNow(event(0))
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+
+    #expect(transport.batches.count == 1)
+    #expect(try stored() == [event(0)])
+    #expect(logger.errors + logger.warnings == [])
+  }
+
+  @Test("a purge during the re-ask leaves nothing behind")
+  func purgeDuringTheReask() {
+    let gate = FakeGate()
+    gate.holdRechecks()
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    #expect(gate.rechecks == 1)
+    #expect(dispatcher.clear() == 3)
+    gate.releaseRechecks()
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+
+    #expect(storage.string(forKey: Self.key) == nil)
+    #expect(dispatcher.undelivered == 0)
+    // Events still run, yet the purged batch is not reported dropped a second time.
+    #expect(logger.errors.isEmpty)
+  }
+
+  @Test("destroy during the re-ask of a batch answered unimplemented keeps the batch")
+  func destroyDuringTheReask() throws {
+    let gate = FakeGate()
+    gate.holdRechecks()
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    #expect(gate.rechecks == 1)
+    // Destroyed, the re-ask brings no fresh answer: the batch is kept, never dropped, and the destroyed gate holds its
+    // retry.
+    gate.destroy()
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+
+    #expect(transport.batches.count == 1)
+    #expect(try stored() == events(0..<3))
+    #expect(dispatcher.undelivered == 3)
+    #expect(logger.errors.isEmpty)
+  }
+
+  @Test("the gate is not consulted while the queue is empty")
+  func gateNotConsultedWhileTheQueueIsEmpty() {
+    let gate = FakeGate()
+    let dispatcher = makeDispatcher(gate: gate)
+
+    dispatcher.start()
+    dispatcher.flush()
+    _ = drain(dispatcher)
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+    #expect(gate.asked.isEmpty)
+
+    // Three enqueues and the send's check; the empty queue after it asks nothing.
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.advanceTime(by: Self.hour)
+    scheduler.runCurrent()
+    #expect(gate.asked == Array(repeating: Packages.events, count: 4))
+  }
+
+  @Test("an immediate event awaiting its re-ask at dispose stays stored")
+  func immediateEventAwaitingItsReaskAtDispose() throws {
+    let gate = FakeGate()
+    gate.holdRechecks()
+    gate.openAfterRecheck = false
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(gate: gate)
+
+    dispatcher.sendNow(event(0))
+    scheduler.runCurrent()
+    #expect(gate.rechecks == 1)
+    // Until its re-ask settles the event is in flight, so dispose keeps it; the settle that follows, holding events,
+    // leaves the queue alone.
+    dispatcher.dispose()
+    gate.releaseRechecks()
+    scheduler.advanceUntilIdle()
+
+    #expect(try stored() == [event(0)])
+    #expect(dispatcher.undelivered == 1)
+  }
+
+  @Test("a batch its re-ask holds starts no timer")
+  func heldByItsReaskStartsNoTimer() {
+    let gate = FakeGate()
+    gate.openAfterRecheck = false
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000, gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.advanceUntilIdle()
+
+    // A timer would have moved the clock: only the gate's next settle or a flush sends the batch.
+    #expect(scheduler.currentTime == 0)
+    #expect(transport.batches.count == 1)
+  }
+
+  @Test("a batch its re-ask parks starts no timer, and newer events only join the queue")
+  func parkedByItsReaskStartsNoTimer() {
+    let gate = FakeGate()
+    gate.recheckFails = true
+    transport.failNextBatch(.unimplemented)
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000, gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    let consulted = gate.asked.count
+    events(3..<5).forEach(dispatcher.enqueue)
+    scheduler.advanceUntilIdle()
+
+    #expect(scheduler.currentTime == 0)
+    #expect(gate.asked.count == consulted)
+    #expect(transport.batches.count == 1)
+  }
+
+  @Test("a park leaves the backoff as it was")
+  func parkLeavesTheBackoff() {
+    let gate = FakeGate()
+    gate.recheckFails = true
+    transport.failNextBatch(.unimplemented)
+    transport.failNextBatch(.unavailable)
+    let dispatcher = makeDispatcher(maxWaitMillis: 5_000, gate: gate)
+
+    events(0..<3).forEach(dispatcher.enqueue)
+    scheduler.runCurrent()
+    dispatcher.gateChanged()
+    scheduler.advanceUntilIdle()
+
+    // The park counted no failure, so the retry after it waits the backoff's first step.
+    #expect(transport.batchTimes == [0, 0, 5_000])
+  }
+
+  private func makeDispatcher(
+    maxSize: Int = 3,
+    maxWaitMillis: Int64 = 5_000,
+    random: Double = 0.5,
+    gate: any Gate = FakeGate()
+  ) -> EventDispatcher {
     EventDispatcher(
       queue: makeQueue(),
       transport: transport,
@@ -555,7 +998,8 @@ struct EventDispatcherTests {
       scheduler: scheduler,
       maxSize: maxSize,
       maxWaitMillis: maxWaitMillis,
-      random: { random }
+      random: { random },
+      gate: gate
     )
   }
 
