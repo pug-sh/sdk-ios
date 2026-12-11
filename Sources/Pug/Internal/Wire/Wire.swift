@@ -30,7 +30,7 @@ enum Wire {
     for (name, minor) in request.requires.sortedByUTF16Key() {
       var entry = ProtoWriter()
       entry.writeString(field: 1, name)
-      // A uint32: a minor is never negative, so its varint is the same.
+      // An int32, as required_minors declares it, which protobuf writes as an int64 varint.
       entry.writeInt64(field: 2, Int64(minor))
       message.writeMessage(field: 3, entry)
     }
@@ -96,7 +96,7 @@ enum Wire {
   private static func protocolPackage(_ message: ProtoReader) throws -> ProtocolPackage {
     var message = message
     var name = ""
-    var minor: Int64 = 0
+    var minor: Int32 = 0
     var status: Int32 = 0
     var sunset = ""
     while !message.isAtEnd {
@@ -105,7 +105,9 @@ enum Wire {
       case key(1, .len):
         name = try message.readString()
       case key(2, .varint):
-        minor = uint32(try message.readVarint())
+        // An int32 on the wire, a negative one sign-extended to ten bytes. It reads as negative, below every
+        // minor this release needs, so the package holds rather than running on a nonsense answer.
+        minor = Int32(truncatingIfNeeded: try message.readVarint())
       case key(3, .varint):
         // An enum is an int32 on the wire, a negative one sign-extended to ten bytes.
         status = Int32(truncatingIfNeeded: try message.readVarint())
