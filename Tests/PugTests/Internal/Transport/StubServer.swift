@@ -51,10 +51,13 @@ final class StubServer: Sendable {
     state.withLock { $0.requests }
   }
 
-  /// A session configuration that sends every request to a stub server.
+  /// A session configuration that sends every request to a stub server. Only the transport's own deadline ends a
+  /// stub exchange: URLSession's idle timeout, 60 s by default, could otherwise end one first on a stalled CI
+  /// simulator, before a test that holds the deadline fires it by hand.
   static func configuration() -> URLSessionConfiguration {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [StubProtocol.self]
+    configuration.timeoutIntervalForRequest = 600
     return configuration
   }
 
