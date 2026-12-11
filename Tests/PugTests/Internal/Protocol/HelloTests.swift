@@ -8,7 +8,7 @@ private let sdk = "sdk-ios \(sdkVersion)"
 private let events = Packages.events
 private let profiles = Packages.profiles
 
-// public.protocol.v1.Status, by wire number.
+// public.protocol.v1.PackageStatus, by wire number.
 private let served = 1
 private let deprecated = 2
 private let disabled = 3
@@ -181,7 +181,7 @@ struct HelloTests {
 
     #expect(
       logger.warnings == [
-        "this server will stop serving sdk.events.v1 after 2027-06-01; upgrade sdk-ios. "
+        "pug releases from 2027-06-01 may stop serving sdk.events.v1; upgrade sdk-ios. "
           + "https://compat.pugs.dev/#sdk.events.v1",
         "this server has deprecated sdk.profiles.v1; upgrade sdk-ios. https://compat.pugs.dev/#sdk.profiles.v1",
       ]
@@ -200,13 +200,13 @@ struct HelloTests {
     #expect(!hello.allows(profiles))
     #expect(
       logger.errors == [
-        "holding events: this server doesn't answer Hello, so it is older than \(sdk) supports. They are kept "
-          + "(up to 1000) and sent once the server is upgraded. https://compat.pugs.dev/#sdk-ios",
-        "holding identify: this server doesn't answer Hello, so it is older than \(sdk) supports. The latest "
-          + "identify is kept and sent once the server is upgraded. https://compat.pugs.dev/#sdk-ios",
+        "holding events: this server doesn't answer CheckCompatibility, so it is older than \(sdk) supports. "
+          + "They are kept (up to 1000) and sent once the server is upgraded. https://compat.pugs.dev/#sdk-ios",
+        "holding identify: this server doesn't answer CheckCompatibility, so it is older than \(sdk) supports. "
+          + "The latest identify is kept and sent once the server is upgraded. https://compat.pugs.dev/#sdk-ios",
       ]
     )
-    // An answer, not a failure: nothing says Hello failed.
+    // An answer, not a failure: nothing says CheckCompatibility failed.
     #expect(logger.warnings.isEmpty)
   }
 
@@ -266,12 +266,12 @@ struct HelloTests {
     try #require(warnings.count == 1)
     #expect(
       warnings[0].message
-        == "Hello failed (unavailable: scripted); nothing is sent until the server answers. Retrying in 5000 ms; "
-        + "until it answers, failures are logged at debug level"
+        == "CheckCompatibility failed (unavailable: scripted); nothing is sent until the server answers. "
+        + "Retrying in 5000 ms; until it answers, failures are logged at debug level"
     )
     // As the dispatcher's warning, it carries the system error behind the failure.
     #expect(warnings[0].error as? NetworkDown == NetworkDown())
-    #expect(logger.debugs == ["Hello failed (deadline_exceeded: scripted); retrying in 10000 ms"])
+    #expect(logger.debugs == ["CheckCompatibility failed (deadline_exceeded: scripted); retrying in 10000 ms"])
   }
 
   @Test("a failed refresh keeps the last answer")
@@ -286,7 +286,7 @@ struct HelloTests {
     scheduler.runCurrent()
 
     #expect(hello.allows(events))
-    #expect(logger.debugs == ["Hello failed (unavailable: scripted); retrying in 5000 ms"])
+    #expect(logger.debugs == ["CheckCompatibility failed (unavailable: scripted); retrying in 5000 ms"])
     #expect(logger.warnings.isEmpty)
     // It retries on the failure backoff.
     scheduler.advanceTime(by: 5_000)

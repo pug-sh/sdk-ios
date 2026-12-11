@@ -31,7 +31,7 @@ final class EndToEndTests {
     // Hello is asked first, and the events wait for its answer.
     let hello = try await poll { server.requests.first }
     #expect(hello.url?.path == HTTPTransport.helloPath)
-    #expect(try Public_Protocol_V1_HelloRequest(serializedBytes: hello.body).sdk == "sdk-ios")
+    #expect(try Public_Protocol_V1_CheckCompatibilityRequest(serializedBytes: hello.body).sdk == "sdk-ios")
     let request = try await request(0)
     #expect(request.url?.path == "/sdk.events.v1.EventsService/BatchCreate")
     let events = try Sdk_Events_V1_BatchCreateRequest(serializedBytes: request.body).events
@@ -134,7 +134,7 @@ final class EndToEndTests {
   private static func servedHello() throws -> [UInt8] {
     try ReferenceMessages.helloAnswer(
       ProtocolVersions.requires.sortedByUTF16Key().map {
-        ReferenceMessages.protocolPackage($0.key, minor: UInt32($0.value), status: .served)
+        ReferenceMessages.protocolPackage($0.key, minor: Int32($0.value), status: .served)
       }
     ).serializedBytes()
   }

@@ -20,7 +20,7 @@ fileprivate struct _GeneratedWithProtocGenSwiftVersion: SwiftProtobuf.ProtobufAP
   typealias Version = _2
 }
 
-enum Public_Protocol_V1_Status: SwiftProtobuf.Enum, Swift.CaseIterable {
+enum Public_Protocol_V1_PackageStatus: SwiftProtobuf.Enum, Swift.CaseIterable {
   typealias RawValue = Int
   case unspecified // = 0
   case served // = 1
@@ -56,7 +56,7 @@ enum Public_Protocol_V1_Status: SwiftProtobuf.Enum, Swift.CaseIterable {
   }
 
   // The compiler won't synthesize support with the UNRECOGNIZED case.
-  static let allCases: [Public_Protocol_V1_Status] = [
+  static let allCases: [Public_Protocol_V1_PackageStatus] = [
     .unspecified,
     .served,
     .deprecated,
@@ -66,9 +66,9 @@ enum Public_Protocol_V1_Status: SwiftProtobuf.Enum, Swift.CaseIterable {
 
 }
 
-/// Sizes are the only rules: Hello must never refuse a future SDK for the shape
-/// of what it sends, or that SDK could never start.
-struct Public_Protocol_V1_HelloRequest: Sendable {
+/// Sizes are the only rules: CheckCompatibility must never refuse a future SDK
+/// for the shape of what it sends, or that SDK could never start.
+struct Public_Protocol_V1_CheckCompatibilityRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
@@ -95,7 +95,7 @@ struct Public_Protocol_V1_HelloRequest: Sendable {
 
   /// The packages the SDK's enabled operations call, each with the minor it
   /// was built against. An opt-in feature that is switched off is absent.
-  var requires: Dictionary<String,UInt32> = [:]
+  var requiredMinors: Dictionary<String,Int32> = [:]
 
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -105,7 +105,7 @@ struct Public_Protocol_V1_HelloRequest: Sendable {
   fileprivate var _sdkVersion: String? = nil
 }
 
-struct Public_Protocol_V1_HelloResponse: Sendable {
+struct Public_Protocol_V1_CheckCompatibilityResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
@@ -145,7 +145,7 @@ struct Public_Protocol_V1_Package: Sendable {
   /// Clears the value of `name`. Subsequent reads from it will return its default value.
   mutating func clearName() {self._name = nil}
 
-  var minor: UInt32 {
+  var minor: Int32 {
     get {_minor ?? 0}
     set {_minor = newValue}
   }
@@ -154,7 +154,7 @@ struct Public_Protocol_V1_Package: Sendable {
   /// Clears the value of `minor`. Subsequent reads from it will return its default value.
   mutating func clearMinor() {self._minor = nil}
 
-  var status: Public_Protocol_V1_Status {
+  var status: Public_Protocol_V1_PackageStatus {
     get {_status ?? .unspecified}
     set {_status = newValue}
   }
@@ -165,23 +165,23 @@ struct Public_Protocol_V1_Package: Sendable {
 
   /// Only on a deprecated package whose removal date is decided: the first
   /// day a pug release may stop serving it, as YYYY-MM-DD.
-  var sunset: String {
-    get {_sunset ?? String()}
-    set {_sunset = newValue}
+  var sunsetDate: String {
+    get {_sunsetDate ?? String()}
+    set {_sunsetDate = newValue}
   }
-  /// Returns true if `sunset` has been explicitly set.
-  var hasSunset: Bool {self._sunset != nil}
-  /// Clears the value of `sunset`. Subsequent reads from it will return its default value.
-  mutating func clearSunset() {self._sunset = nil}
+  /// Returns true if `sunsetDate` has been explicitly set.
+  var hasSunsetDate: Bool {self._sunsetDate != nil}
+  /// Clears the value of `sunsetDate`. Subsequent reads from it will return its default value.
+  mutating func clearSunsetDate() {self._sunsetDate = nil}
 
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   init() {}
 
   fileprivate var _name: String? = nil
-  fileprivate var _minor: UInt32? = nil
-  fileprivate var _status: Public_Protocol_V1_Status? = nil
-  fileprivate var _sunset: String? = nil
+  fileprivate var _minor: Int32? = nil
+  fileprivate var _status: Public_Protocol_V1_PackageStatus? = nil
+  fileprivate var _sunsetDate: String? = nil
 }
 
 /// TableEntry is one package of the version table, which table.proto carries
@@ -200,7 +200,7 @@ struct Public_Protocol_V1_TableEntry: Sendable {
   /// Clears the value of `name`. Subsequent reads from it will return its default value.
   mutating func clearName() {self._name = nil}
 
-  var minor: UInt32 {
+  var minor: Int32 {
     get {_minor ?? 0}
     set {_minor = newValue}
   }
@@ -211,7 +211,7 @@ struct Public_Protocol_V1_TableEntry: Sendable {
 
   /// SERVED, DEPRECATED or REMOVED. Disabled depends on a server's
   /// configuration, so the table never says it.
-  var status: Public_Protocol_V1_Status {
+  var status: Public_Protocol_V1_PackageStatus {
     get {_status ?? .unspecified}
     set {_status = newValue}
   }
@@ -220,35 +220,35 @@ struct Public_Protocol_V1_TableEntry: Sendable {
   /// Clears the value of `status`. Subsequent reads from it will return its default value.
   mutating func clearStatus() {self._status = nil}
 
-  var sunset: String {
-    get {_sunset ?? String()}
-    set {_sunset = newValue}
+  var sunsetDate: String {
+    get {_sunsetDate ?? String()}
+    set {_sunsetDate = newValue}
   }
-  /// Returns true if `sunset` has been explicitly set.
-  var hasSunset: Bool {self._sunset != nil}
-  /// Clears the value of `sunset`. Subsequent reads from it will return its default value.
-  mutating func clearSunset() {self._sunset = nil}
+  /// Returns true if `sunsetDate` has been explicitly set.
+  var hasSunsetDate: Bool {self._sunsetDate != nil}
+  /// Clears the value of `sunsetDate`. Subsequent reads from it will return its default value.
+  mutating func clearSunsetDate() {self._sunsetDate = nil}
 
   /// What a server needs to serve the package, when it serves it only if
   /// configured: "S3-compatible storage".
-  var configurable: String {
-    get {_configurable ?? String()}
-    set {_configurable = newValue}
+  var configurationRequirement: String {
+    get {_configurationRequirement ?? String()}
+    set {_configurationRequirement = newValue}
   }
-  /// Returns true if `configurable` has been explicitly set.
-  var hasConfigurable: Bool {self._configurable != nil}
-  /// Clears the value of `configurable`. Subsequent reads from it will return its default value.
-  mutating func clearConfigurable() {self._configurable = nil}
+  /// Returns true if `configurationRequirement` has been explicitly set.
+  var hasConfigurationRequirement: Bool {self._configurationRequirement != nil}
+  /// Clears the value of `configurationRequirement`. Subsequent reads from it will return its default value.
+  mutating func clearConfigurationRequirement() {self._configurationRequirement = nil}
 
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
   init() {}
 
   fileprivate var _name: String? = nil
-  fileprivate var _minor: UInt32? = nil
-  fileprivate var _status: Public_Protocol_V1_Status? = nil
-  fileprivate var _sunset: String? = nil
-  fileprivate var _configurable: String? = nil
+  fileprivate var _minor: Int32? = nil
+  fileprivate var _status: Public_Protocol_V1_PackageStatus? = nil
+  fileprivate var _sunsetDate: String? = nil
+  fileprivate var _configurationRequirement: String? = nil
 }
 
 // MARK: - Extension support defined in protocol.proto.
@@ -294,13 +294,13 @@ let Public_Protocol_V1_Extensions_packages = SwiftProtobuf.MessageExtension<Swif
 
 fileprivate let _protobuf_package = "public.protocol.v1"
 
-extension Public_Protocol_V1_Status: SwiftProtobuf._ProtoNameProviding {
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STATUS_UNSPECIFIED\0\u{1}STATUS_SERVED\0\u{1}STATUS_DEPRECATED\0\u{1}STATUS_DISABLED\0\u{1}STATUS_REMOVED\0")
+extension Public_Protocol_V1_PackageStatus: SwiftProtobuf._ProtoNameProviding {
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0PACKAGE_STATUS_UNSPECIFIED\0\u{1}PACKAGE_STATUS_SERVED\0\u{1}PACKAGE_STATUS_DEPRECATED\0\u{1}PACKAGE_STATUS_DISABLED\0\u{1}PACKAGE_STATUS_REMOVED\0")
 }
 
-extension Public_Protocol_V1_HelloRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  static let protoMessageName: String = _protobuf_package + ".HelloRequest"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sdk\0\u{3}sdk_version\0\u{1}requires\0")
+extension Public_Protocol_V1_CheckCompatibilityRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".CheckCompatibilityRequest"
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}sdk\0\u{3}sdk_version\0\u{3}required_minors\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -310,7 +310,7 @@ extension Public_Protocol_V1_HelloRequest: SwiftProtobuf.Message, SwiftProtobuf.
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._sdk) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self._sdkVersion) }()
-      case 3: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: &self.requires) }()
+      case 3: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufInt32>.self, value: &self.requiredMinors) }()
       default: break
       }
     }
@@ -327,23 +327,23 @@ extension Public_Protocol_V1_HelloRequest: SwiftProtobuf.Message, SwiftProtobuf.
     try { if let v = self._sdkVersion {
       try visitor.visitSingularStringField(value: v, fieldNumber: 2)
     } }()
-    if !self.requires.isEmpty {
-      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: self.requires, fieldNumber: 3)
+    if !self.requiredMinors.isEmpty {
+      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufInt32>.self, value: self.requiredMinors, fieldNumber: 3)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  static func ==(lhs: Public_Protocol_V1_HelloRequest, rhs: Public_Protocol_V1_HelloRequest) -> Bool {
+  static func ==(lhs: Public_Protocol_V1_CheckCompatibilityRequest, rhs: Public_Protocol_V1_CheckCompatibilityRequest) -> Bool {
     if lhs._sdk != rhs._sdk {return false}
     if lhs._sdkVersion != rhs._sdkVersion {return false}
-    if lhs.requires != rhs.requires {return false}
+    if lhs.requiredMinors != rhs.requiredMinors {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
-extension Public_Protocol_V1_HelloResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  static let protoMessageName: String = _protobuf_package + ".HelloResponse"
+extension Public_Protocol_V1_CheckCompatibilityResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".CheckCompatibilityResponse"
   static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}packages\0\u{3}server_version\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
@@ -373,7 +373,7 @@ extension Public_Protocol_V1_HelloResponse: SwiftProtobuf.Message, SwiftProtobuf
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  static func ==(lhs: Public_Protocol_V1_HelloResponse, rhs: Public_Protocol_V1_HelloResponse) -> Bool {
+  static func ==(lhs: Public_Protocol_V1_CheckCompatibilityResponse, rhs: Public_Protocol_V1_CheckCompatibilityResponse) -> Bool {
     if lhs.packages != rhs.packages {return false}
     if lhs._serverVersion != rhs._serverVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -383,7 +383,7 @@ extension Public_Protocol_V1_HelloResponse: SwiftProtobuf.Message, SwiftProtobuf
 
 extension Public_Protocol_V1_Package: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".Package"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}minor\0\u{1}status\0\u{1}sunset\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}minor\0\u{1}status\0\u{3}sunset_date\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -392,9 +392,9 @@ extension Public_Protocol_V1_Package: SwiftProtobuf.Message, SwiftProtobuf._Mess
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._name) }()
-      case 2: try { try decoder.decodeSingularUInt32Field(value: &self._minor) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self._minor) }()
       case 3: try { try decoder.decodeSingularEnumField(value: &self._status) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self._sunset) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._sunsetDate) }()
       default: break
       }
     }
@@ -409,12 +409,12 @@ extension Public_Protocol_V1_Package: SwiftProtobuf.Message, SwiftProtobuf._Mess
       try visitor.visitSingularStringField(value: v, fieldNumber: 1)
     } }()
     try { if let v = self._minor {
-      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 2)
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 2)
     } }()
     try { if let v = self._status {
       try visitor.visitSingularEnumField(value: v, fieldNumber: 3)
     } }()
-    try { if let v = self._sunset {
+    try { if let v = self._sunsetDate {
       try visitor.visitSingularStringField(value: v, fieldNumber: 4)
     } }()
     try unknownFields.traverse(visitor: &visitor)
@@ -424,7 +424,7 @@ extension Public_Protocol_V1_Package: SwiftProtobuf.Message, SwiftProtobuf._Mess
     if lhs._name != rhs._name {return false}
     if lhs._minor != rhs._minor {return false}
     if lhs._status != rhs._status {return false}
-    if lhs._sunset != rhs._sunset {return false}
+    if lhs._sunsetDate != rhs._sunsetDate {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -432,7 +432,7 @@ extension Public_Protocol_V1_Package: SwiftProtobuf.Message, SwiftProtobuf._Mess
 
 extension Public_Protocol_V1_TableEntry: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".TableEntry"
-  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}minor\0\u{1}status\0\u{1}sunset\0\u{1}configurable\0")
+  static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}minor\0\u{1}status\0\u{3}sunset_date\0\u{3}configuration_requirement\0")
 
   mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -441,10 +441,10 @@ extension Public_Protocol_V1_TableEntry: SwiftProtobuf.Message, SwiftProtobuf._M
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._name) }()
-      case 2: try { try decoder.decodeSingularUInt32Field(value: &self._minor) }()
+      case 2: try { try decoder.decodeSingularInt32Field(value: &self._minor) }()
       case 3: try { try decoder.decodeSingularEnumField(value: &self._status) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self._sunset) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self._configurable) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._sunsetDate) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._configurationRequirement) }()
       default: break
       }
     }
@@ -459,15 +459,15 @@ extension Public_Protocol_V1_TableEntry: SwiftProtobuf.Message, SwiftProtobuf._M
       try visitor.visitSingularStringField(value: v, fieldNumber: 1)
     } }()
     try { if let v = self._minor {
-      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 2)
+      try visitor.visitSingularInt32Field(value: v, fieldNumber: 2)
     } }()
     try { if let v = self._status {
       try visitor.visitSingularEnumField(value: v, fieldNumber: 3)
     } }()
-    try { if let v = self._sunset {
+    try { if let v = self._sunsetDate {
       try visitor.visitSingularStringField(value: v, fieldNumber: 4)
     } }()
-    try { if let v = self._configurable {
+    try { if let v = self._configurationRequirement {
       try visitor.visitSingularStringField(value: v, fieldNumber: 5)
     } }()
     try unknownFields.traverse(visitor: &visitor)
@@ -477,8 +477,8 @@ extension Public_Protocol_V1_TableEntry: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs._name != rhs._name {return false}
     if lhs._minor != rhs._minor {return false}
     if lhs._status != rhs._status {return false}
-    if lhs._sunset != rhs._sunset {return false}
-    if lhs._configurable != rhs._configurable {return false}
+    if lhs._sunsetDate != rhs._sunsetDate {return false}
+    if lhs._configurationRequirement != rhs._configurationRequirement {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

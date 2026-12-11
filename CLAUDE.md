@@ -94,10 +94,11 @@ review the diff. `make check-proto-pin` proves `proto/` matches the pin.
   only once the final drain has started: `close()` settles a waiting re-ask at once, so closing
   first would park the batch that the drain then sends again.
 - `Sources/Pug/Internal/Protocol/`: `Hello` is the gate (the spec's section 9): once state is
-  restored, and only while consent is granted and dry run is off, it asks the server's `Hello`, one
-  ask at a time, and decides per package whether it may run, logging a hold once at error, its end
-  at info and a deprecation once. It is confined to the worker like `ClientCore`: its timers, its
-  ask in flight and its change listeners, which run there after every settled ask, failures
+  restored, and only while consent is granted and dry run is off, it asks the server's
+  `CheckCompatibility`, one ask at a time, and decides per package whether it may run, logging a
+  hold once at error, its end at info and a deprecation once. It is confined to the worker like
+  `ClientCore`: its timers, its ask in flight and its change listeners, which run there after
+  every settled ask, failures
   included. `EventDispatcher` sees it only through `Gate` (`allows`, `recheck(then:)`), which
   `FakeGate` stands in for in tests. The answer lives in memory only: nothing stores it, so every
   launch asks again. `Packages` reads each package from the transport's RPC path, so the two cannot

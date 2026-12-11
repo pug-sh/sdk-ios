@@ -3,7 +3,8 @@ protocol Transport: Sendable {
   func sendBatch(_ events: [Event], completion: @escaping @Sendable (BatchResult) -> Void)
 
   func identify(_ request: IdentifyRequest, completion: @escaping @Sendable (Result<Void, TransportError>) -> Void)
-  /// Asks which packages the server serves, without the API key. A server older than Hello answers `.unimplemented`.
+  /// Asks which packages the server serves, without the API key. A server older than CheckCompatibility answers
+  /// `.unimplemented`.
   func hello(_ request: HelloRequest, completion: @escaping @Sendable (Result<HelloResponse, TransportError>) -> Void)
 
   /// Cancels the calls in flight, which then complete as failed.

@@ -23,19 +23,19 @@ enum ReferenceMessages {
     return request
   }
 
-  static func hello(_ source: HelloRequest) -> Public_Protocol_V1_HelloRequest {
-    var request = Public_Protocol_V1_HelloRequest()
+  static func hello(_ source: HelloRequest) -> Public_Protocol_V1_CheckCompatibilityRequest {
+    var request = Public_Protocol_V1_CheckCompatibilityRequest()
     request.sdk = source.sdk
     request.sdkVersion = source.sdkVersion
-    request.requires = source.requires.mapValues { UInt32($0) }
+    request.requiredMinors = source.requires.mapValues { Int32($0) }
     return request
   }
 
   static func helloAnswer(
     _ packages: [Public_Protocol_V1_Package],
     serverVersion: String? = nil
-  ) -> Public_Protocol_V1_HelloResponse {
-    var response = Public_Protocol_V1_HelloResponse()
+  ) -> Public_Protocol_V1_CheckCompatibilityResponse {
+    var response = Public_Protocol_V1_CheckCompatibilityResponse()
     response.packages = packages
     if let serverVersion {
       response.serverVersion = serverVersion
@@ -46,8 +46,8 @@ enum ReferenceMessages {
   /// A package entry with only the fields given set, as a server leaves out what it has no value for.
   static func protocolPackage(
     _ name: String,
-    minor: UInt32? = nil,
-    status: Public_Protocol_V1_Status? = nil,
+    minor: Int32? = nil,
+    status: Public_Protocol_V1_PackageStatus? = nil,
     sunset: String? = nil
   ) -> Public_Protocol_V1_Package {
     var entry = Public_Protocol_V1_Package()
@@ -59,7 +59,7 @@ enum ReferenceMessages {
       entry.status = status
     }
     if let sunset {
-      entry.sunset = sunset
+      entry.sunsetDate = sunset
     }
     return entry
   }

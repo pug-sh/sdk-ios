@@ -97,9 +97,9 @@ typed-track: protoc
 	  --proto_path=proto --proto_path=$(WELL_KNOWN_TYPES) --proto_path=$(PROTOBUF_SRC) $(EVENT_PROTOS)
 	$(SWIFT) run --package-path Tools -c release gen-track $(TYPED_TRACK_INPUT) $(TYPED_TRACK)
 
-# The packages the SDK asks Hello for, each at its minor: protocol.json names them by hand, and
-# Tools/gen-protocol copies each one's minor from the vendored version table into it and into
-# ProtocolVersions.swift.
+# The packages the SDK asks CheckCompatibility for, each at its minor: protocol.json names them by
+# hand, and Tools/gen-protocol copies each one's minor from the vendored version table into it and
+# into ProtocolVersions.swift.
 protocol: protoc
 	mkdir -p $(dir $(PROTOCOL_TABLE))
 	"$$($(SWIFT) build -c release --show-bin-path)/protoc" --descriptor_set_out=$(PROTOCOL_TABLE) \

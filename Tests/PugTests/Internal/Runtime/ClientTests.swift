@@ -9,7 +9,7 @@ struct ClientTests {
   private static let hour: Int64 = 3_600_000
   private static let holdRecheckMillis: Int64 = 300_000
 
-  // public.protocol.v1.Status, by wire number.
+  // public.protocol.v1.PackageStatus, by wire number.
   private static let served = 1
   private static let disabled = 3
 

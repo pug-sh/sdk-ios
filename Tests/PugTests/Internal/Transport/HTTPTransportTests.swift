@@ -67,17 +67,20 @@ final class HTTPTransportTests {
     #expect(answer == HelloResponse(packages: [served]))
     let request = try #require(server.requests.first)
     #expect(request.method == "POST")
-    #expect(request.url?.path == "/public.protocol.v1.ProtocolService/Hello")
+    #expect(request.url?.path == "/public.protocol.v1.ProtocolService/CheckCompatibility")
     #expect(request.headers["Content-Type"] == "application/proto")
     #expect(request.headers["Connect-Protocol-Version"] == "1")
     #expect(request.headers["User-Agent"] == "pug-ios/\(sdkVersion)")
     #expect(request.headers["X-Api-Key"] == nil)
-    #expect(try Public_Protocol_V1_HelloRequest(serializedBytes: request.body) == ReferenceMessages.hello(helloRequest))
+    #expect(
+      try Public_Protocol_V1_CheckCompatibilityRequest(serializedBytes: request.body)
+        == ReferenceMessages.hello(helloRequest)
+    )
   }
 
   @Test("hello answers unimplemented on a 404")
   func helloOlderServer() async throws {
-    // What a server older than Hello answers: its router has no such path.
+    // What a server older than CheckCompatibility answers: its router has no such path.
     server.enqueue(
       .response(
         status: 404,

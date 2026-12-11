@@ -26,12 +26,12 @@ targets: [
 
 ### Upgrading from 0.2.0 or earlier
 
-- Every send now waits for the server's `Hello` to say it may go out (see
-  [Server compatibility](#server-compatibility)). The hosted service serves `Hello`, so nothing
-  changes there.
-- A self-hosted server, and its workers, must first be upgraded to a release that serves `Hello`,
-  with `/public.protocol.v1.ProtocolService/` routed to it. Against an older server this release
-  holds every event and identify, and logs why.
+- Every send now waits for the server's `CheckCompatibility` answer to say it may go out (see
+  [Server compatibility](#server-compatibility)). The hosted service serves `CheckCompatibility`,
+  so nothing changes there.
+- A self-hosted server, and its workers, must first be upgraded to a release that serves
+  `CheckCompatibility`, with `/public.protocol.v1.ProtocolService/` routed to it. Against an older
+  server this release holds every event and identify, and logs why.
 - `Pug.Logger` has a new method, `info`. Its default forwards to `debug`, so existing loggers keep
   compiling.
 
@@ -340,13 +340,14 @@ app comes to the foreground or a screen appears, the rest once per launch.
 
 ## Delivery and storage
 
-- Events are queued and sent in batches, one request at a time, once the server's `Hello` allows
-  it (see [Server compatibility](#server-compatibility)). A request that fails for a reason that
-  may pass (no network, a timeout, a server error, a captive portal) is retried with exponential
-  backoff from `batchMaxWait` (at least a second) up to five minutes. A request the server rejects
-  for good is dropped and logged as an error, except one answered `unimplemented`: the SDK asks
-  `Hello` again first, and keeps the batch if the server can't take it now, or if the answer
-  doesn't come. A batch the server accepts can still lose single events, such as one that breaks a
+- Events are queued and sent in batches, one request at a time, once the server's
+  `CheckCompatibility` answer allows it (see [Server compatibility](#server-compatibility)). A
+  request that fails for a reason that may pass (no network, a timeout, a server error, a captive
+  portal) is retried with exponential backoff from `batchMaxWait` (at least a second) up to five
+  minutes. A request the server rejects for good is dropped and logged as an error, except one
+  answered `unimplemented`: the SDK asks `CheckCompatibility` again first, and keeps the batch if
+  the server can't take it now, or if the answer doesn't come. A batch the server accepts can
+  still lose single events, such as one that breaks a
   validation rule: a warning gives the server's reasons and names the first three invalid events
   with the rules they broke.
 - Undelivered events, identity and consent are kept in files under the app's Application Support
@@ -370,11 +371,11 @@ own, it has its own files and anonymous id.
 
 ## Server compatibility
 
-Once it has started, the SDK asks the server which API versions it serves: one small `Hello`
-request, without the API key, to the same endpoint as events. No call waits for the answer, but
-nothing is sent until it says it may be. The answer is kept in memory only, so each launch asks
-again. Against a server too old for this release, the SDK holds what it would otherwise lose,
-rather than send what the server would drop:
+Once it has started, the SDK asks the server which API versions it serves: one small
+`CheckCompatibility` request, without the API key, to the same endpoint as events. No call waits
+for the answer, but nothing is sent until it says it may be. The answer is kept in memory only, so
+each launch asks again. Against a server too old for this release, the SDK holds what it would
+otherwise lose, rather than send what the server would drop:
 
 - Events stay queued, up to `batchMaxQueueSize` (past that the oldest are dropped), and are sent
   once the server is upgraded. Like any undelivered event, they are kept on the device and survive
@@ -384,7 +385,7 @@ rather than send what the server would drop:
 - An error in the log says why, once, with a link to what to do about it:
 
   ```text
-  holding events: this server doesn't answer Hello, so it is older than sdk-ios 0.3.0 supports. They are kept (up to 1000) and sent once the server is upgraded. https://compat.pugs.dev/#sdk-ios
+  holding events: this server doesn't answer CheckCompatibility, so it is older than sdk-ios 0.3.0 supports. They are kept (up to 1000) and sent once the server is upgraded. https://compat.pugs.dev/#sdk-ios
   ```
 
   Once the server catches up, an info message says so and everything held goes out:
@@ -398,14 +399,14 @@ foreground. Otherwise it refreshes the answer on the first send or `identify` af
 whenever the server answers one with `unimplemented`. Nothing asks while tracking consent is
 denied, or in dry run.
 
-**Self-hosted:** upgrade your pug server, and its workers with it, to a release that serves `Hello`
-before moving to sdk-ios 0.3.0 or later. Route `/public.protocol.v1.ProtocolService/` to the server
-like the other API paths: a proxy that answers 404 there makes a current server look older than
-`Hello`, and the SDK holds everything. To check, this should answer with JSON listing the server's
-packages:
+**Self-hosted:** upgrade your pug server, and its workers with it, to a release that serves
+`CheckCompatibility` before moving to sdk-ios 0.3.0 or later. Route
+`/public.protocol.v1.ProtocolService/` to the server like the other API paths: a proxy that answers
+404 there makes a current server look older than `CheckCompatibility`, and the SDK holds
+everything. To check, this should answer with JSON listing the server's packages:
 
 ```sh
-curl 'https://pug.example.com/public.protocol.v1.ProtocolService/Hello?connect=v1&encoding=json&message=%7B%7D'
+curl 'https://pug.example.com/public.protocol.v1.ProtocolService/CheckCompatibility?connect=v1&encoding=json&message=%7B%7D'
 ```
 
 ## Logging

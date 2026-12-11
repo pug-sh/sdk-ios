@@ -15,7 +15,7 @@ final class HTTPTransport: Transport {
 
   static let batchCreatePath = "/sdk.events.v1.EventsService/BatchCreate"
   static let identifyPath = "/sdk.profiles.v1.ProfilesSDKService/Identify"
-  static let helloPath = "/public.protocol.v1.ProtocolService/Hello"
+  static let helloPath = "/public.protocol.v1.ProtocolService/CheckCompatibility"
 
   /// Starts a request's deadline. `dispatchDeadlineTimer` is the real one; a test can fire deadlines itself.
   typealias DeadlineTimer = @Sendable (_ milliseconds: Int, _ expire: @escaping @Sendable () -> Void) -> Void
@@ -81,15 +81,15 @@ final class HTTPTransport: Transport {
     }
   }
 
-  // Hello is a public RPC, so it goes without the key. Unlike an acknowledgement, an answer that can't be read whole is
-  // no answer: it is retried.
+  // CheckCompatibility is a public RPC, so it goes without the key. Unlike an acknowledgement, an answer that can't be
+  // read whole is no answer: it is retried.
   func hello(_ request: HelloRequest, completion: @escaping @Sendable (Result<HelloResponse, TransportError>) -> Void) {
     post(Wire.encodeHelloRequest(request), to: helloURL, timeoutMillis: batchTimeoutMillis, withAPIKey: false) {
       result in
       completion(
         result.flatMap { response in
           guard !response.isCut, let answer = try? Wire.decodeHelloResponse(response.body) else {
-            return .failure(TransportError(.unavailable, "could not decode the server's Hello answer"))
+            return .failure(TransportError(.unavailable, "could not decode the server's CheckCompatibility answer"))
           }
           return .success(answer)
         }

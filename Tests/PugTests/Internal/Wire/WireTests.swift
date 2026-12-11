@@ -182,7 +182,7 @@ struct WireTests {
     // The encoder sorts the map by key, as swift-protobuf's deterministic output does.
     let reference = ReferenceMessages.hello(request)
     #expect(try encoded == reference.deterministicBytes())
-    #expect(try Public_Protocol_V1_HelloRequest(serializedBytes: encoded) == reference)
+    #expect(try Public_Protocol_V1_CheckCompatibilityRequest(serializedBytes: encoded) == reference)
   }
 
   @Test("a hello response decodes what swift-protobuf writes")
@@ -211,13 +211,13 @@ struct WireTests {
     #expect(try Wire.decodeHelloResponse(answer) == HelloResponse(packages: decodedHelloPackages))
   }
 
-  @Test("a hello response reads the largest minor as itself, never as negative")
+  @Test("a hello response reads the largest minor as itself")
   func helloResponseLargestMinor() throws {
     let answer = ReferenceMessages.helloAnswer([
-      ReferenceMessages.protocolPackage("sdk.events.v1", minor: UInt32.max, status: .served)
+      ReferenceMessages.protocolPackage("sdk.events.v1", minor: Int32.max, status: .served)
     ])
 
-    #expect(try Wire.decodeHelloResponse(answer.serializedBytes()).packages.map(\.minor) == [4_294_967_295])
+    #expect(try Wire.decodeHelloResponse(answer.serializedBytes()).packages.map(\.minor) == [2_147_483_647])
   }
 
   // A duplicate entry, a status this release doesn't know (9), and a package with neither minor nor status.

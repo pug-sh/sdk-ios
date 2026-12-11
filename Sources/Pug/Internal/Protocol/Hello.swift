@@ -21,8 +21,8 @@ final class Hello: Gate, @unchecked Sendable {
   private static let hourMillis: Int64 = 3_600_000
   private static let jitter = 0.2
 
-  // public.protocol.v1.Status. A status is kept as its number, so one newer than this release reads as unknown rather
-  // than failing to decode.
+  // public.protocol.v1.PackageStatus. A status is kept as its number, so one newer than this release reads as unknown
+  // rather than failing to decode.
   private static let statusServed = 1
   private static let statusDeprecated = 2
   private static let statusDisabled = 3
@@ -30,7 +30,7 @@ final class Hello: Gate, @unchecked Sendable {
 
   private enum Answer {
     case packages([ProtocolPackage])
-    // Hello itself answered unimplemented: the server is older than Hello, and every package holds.
+    // CheckCompatibility itself answered unimplemented: the server is older than it, and every package holds.
     case noHello
   }
 
@@ -227,12 +227,12 @@ final class Hello: Gate, @unchecked Sendable {
     let delay = retryDelayMillis()
     if answer == nil, failures == 1 {
       logger.warning(
-        "Hello failed (\(failure)); nothing is sent until the server answers. Retrying in \(delay) ms; until it "
-          + "answers, failures are logged at debug level",
+        "CheckCompatibility failed (\(failure)); nothing is sent until the server answers. Retrying in \(delay) ms; "
+          + "until it answers, failures are logged at debug level",
         error: failure.underlying
       )
     } else {
-      logger.debug("Hello failed (\(failure)); retrying in \(delay) ms")
+      logger.debug("CheckCompatibility failed (\(failure)); retrying in \(delay) ms")
     }
     schedule(after: delay)
   }
@@ -286,7 +286,10 @@ final class Hello: Gate, @unchecked Sendable {
     case nil:
       return .waiting
     case .noHello:
-      return olderServer(packageName, "this server doesn't answer Hello, so it is older than \(Self.sdk) supports")
+      return olderServer(
+        packageName,
+        "this server doesn't answer CheckCompatibility, so it is older than \(Self.sdk) supports"
+      )
     case .packages(let answered):
       packages = answered
     }
@@ -343,8 +346,10 @@ final class Hello: Gate, @unchecked Sendable {
 
   private func deprecation(_ entry: ProtocolPackage) -> String {
     let notice =
-      entry.sunset.isEmpty ? "has deprecated \(entry.name)" : "will stop serving \(entry.name) after \(entry.sunset)"
-    return "this server \(notice); upgrade \(Self.sdkName). \(Self.compat)\(entry.name)"
+      entry.sunset.isEmpty
+      ? "this server has deprecated \(entry.name)"
+      : "pug releases from \(entry.sunset) may stop serving \(entry.name)"
+    return "\(notice); upgrade \(Self.sdkName). \(Self.compat)\(entry.name)"
   }
 
   private func schedule(after delay: Int64) {
