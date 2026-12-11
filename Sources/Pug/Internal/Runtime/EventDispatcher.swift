@@ -368,7 +368,7 @@ final class EventDispatcher: @unchecked Sendable {
       keptInQueue(failure, events: events)
       return
     }
-    reportFailure(failure, events: events, next: "retrying once Hello is asked again")
+    reportFailure(failure, events: events, next: "retrying once CheckCompatibility is asked again")
   }
 
   private func keptInQueue(_ failure: TransportError, events: Int) {
