@@ -23,12 +23,13 @@ extension Pug {
       category: String? = nil,
       brand: String? = nil,
       sku: String? = nil,
+      productName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.addToCart,
-        [productId, price, currency, cartId, quantity, category, brand, sku],
+        [productId, price, currency, cartId, quantity, category, brand, sku, productName],
         extras: extras,
         options: options
       )
@@ -413,29 +414,34 @@ extension Pug {
       conversationType: String? = nil,
       reason: String? = nil,
       threadId: String? = nil,
+      messageType: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.chatMessageDeleted,
-        [conversationId, messageId, conversationType, reason, threadId],
+        [conversationId, messageId, conversationType, reason, threadId, messageType],
         extras: extras,
         options: options
       )
     }
 
     /// Tracks `chat_message_edited`.
+    ///
+    /// `character_count` is the message's length after the edit.
     public func chatMessageEdited(
       conversationId: String,
       messageId: String? = nil,
       conversationType: String? = nil,
       threadId: String? = nil,
+      messageType: String? = nil,
+      characterCount: Int? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.chatMessageEdited,
-        [conversationId, messageId, conversationType, threadId],
+        [conversationId, messageId, conversationType, threadId, messageType, characterCount],
         extras: extras,
         options: options
       )
@@ -448,12 +454,13 @@ extension Pug {
       conversationType: String? = nil,
       reason: String,
       threadId: String? = nil,
+      messageType: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.chatMessageFailed,
-        [conversationId, messageId, conversationType, reason, threadId],
+        [conversationId, messageId, conversationType, reason, threadId, messageType],
         extras: extras,
         options: options
       )
@@ -465,12 +472,13 @@ extension Pug {
       messageId: String? = nil,
       conversationType: String? = nil,
       threadId: String? = nil,
+      messageType: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.chatMessagePinned,
-        [conversationId, messageId, conversationType, threadId],
+        [conversationId, messageId, conversationType, threadId, messageType],
         extras: extras,
         options: options
       )
@@ -482,12 +490,13 @@ extension Pug {
       messageId: String? = nil,
       conversationType: String? = nil,
       threadId: String? = nil,
+      messageType: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.chatMessageRead,
-        [conversationId, messageId, conversationType, threadId],
+        [conversationId, messageId, conversationType, threadId, messageType],
         extras: extras,
         options: options
       )
@@ -559,12 +568,13 @@ extension Pug {
       messageId: String? = nil,
       conversationType: String? = nil,
       threadId: String? = nil,
+      messageType: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.chatMessageUnpinned,
-        [conversationId, messageId, conversationType, threadId],
+        [conversationId, messageId, conversationType, threadId, messageType],
         extras: extras,
         options: options
       )
@@ -722,12 +732,14 @@ extension Pug {
       couponCode: String? = nil,
       cartId: String? = nil,
       reason: String? = nil,
+      discountAmount: Double? = nil,
+      currency: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.couponRemoved,
-        [couponId, couponCode, cartId, reason],
+        [couponId, couponCode, cartId, reason, discountAmount, currency],
         extras: extras,
         options: options
       )
@@ -982,12 +994,14 @@ extension Pug {
       amount: Double? = nil,
       currency: String? = nil,
       reason: String? = nil,
+      planId: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.invoiceFailed,
-        [invoiceId, subscriptionId, amount, currency, reason],
+        [invoiceId, subscriptionId, amount, currency, reason, planId, planName],
         extras: extras,
         options: options
       )
@@ -999,12 +1013,14 @@ extension Pug {
       subscriptionId: String? = nil,
       amount: Double? = nil,
       currency: String? = nil,
+      planId: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.invoicePaid,
-        [invoiceId, subscriptionId, amount, currency],
+        [invoiceId, subscriptionId, amount, currency, planId, planName],
         extras: extras,
         options: options
       )
@@ -1116,12 +1132,14 @@ extension Pug {
       amount: Double? = nil,
       currency: String? = nil,
       reason: String? = nil,
+      planId: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.paymentFailed,
-        [paymentId, invoiceId, subscriptionId, amount, currency, reason],
+        [paymentId, invoiceId, subscriptionId, amount, currency, reason, planId, planName],
         extras: extras,
         options: options
       )
@@ -1164,12 +1182,14 @@ extension Pug {
       subscriptionId: String? = nil,
       amount: Double? = nil,
       currency: String? = nil,
+      planId: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.paymentSucceeded,
-        [paymentId, invoiceId, subscriptionId, amount, currency],
+        [paymentId, invoiceId, subscriptionId, amount, currency, planId, planName],
         extras: extras,
         options: options
       )
@@ -1177,7 +1197,7 @@ extension Pug {
 
     /// Tracks `product_list_viewed`.
     ///
-    /// A list/category/search-results impression: fired when the user views a
+    /// A list/category/search-results impression, fired when the user views a
     /// collection of products rather than a single product detail page.
     public func productListViewed(
       listId: String,
@@ -1217,8 +1237,9 @@ extension Pug {
 
     /// Tracks `purchase`.
     ///
-    /// Equivalent to Segment's "Order Completed" event. Fires once per successful
-    /// order, after payment is confirmed.
+    /// Fires once per successful order, after payment is confirmed. Common
+    /// `payment_method` values: "card", "apple_pay", "google_pay", "paypal",
+    /// "upi", "sepa_debit", "ach", "ideal".
     public func purchase(
       productId: String? = nil,
       amount: Double? = nil,
@@ -1228,12 +1249,14 @@ extension Pug {
       category: String? = nil,
       brand: String? = nil,
       sku: String? = nil,
+      productName: String? = nil,
+      paymentMethod: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.purchase,
-        [productId, amount, currency, orderId, quantity, category, brand, sku],
+        [productId, amount, currency, orderId, quantity, category, brand, sku, productName, paymentMethod],
         extras: extras,
         options: options
       )
@@ -1301,12 +1324,13 @@ extension Pug {
       category: String? = nil,
       brand: String? = nil,
       sku: String? = nil,
+      productName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.removeFromCart,
-        [productId, price, currency, cartId, quantity, category, brand, sku],
+        [productId, price, currency, cartId, quantity, category, brand, sku, productName],
         extras: extras,
         options: options
       )
@@ -1344,13 +1368,27 @@ extension Pug {
     }
 
     /// Tracks `share`.
-    public func share(extras: [String: Any]? = nil, options: TrackOptions? = nil) {
-      facade.trackTyped(WellKnownEvents.share, [], extras: extras, options: options)
+    ///
+    /// Common `content_type` values: "article", "product", "image", "video",
+    /// "link". Common `method` values: "copy_link", "email", "sms", "whatsapp",
+    /// "facebook", "x", "linkedin". `item_id` is the shared item's own
+    /// identifier, such as a product or post id.
+    public func share(
+      contentType: String? = nil,
+      method: String? = nil,
+      itemId: String? = nil,
+      extras: [String: Any]? = nil,
+      options: TrackOptions? = nil
+    ) {
+      facade.trackTyped(WellKnownEvents.share, [contentType, method, itemId], extras: extras, options: options)
     }
 
     /// Tracks `signin`.
-    public func signin(extras: [String: Any]? = nil, options: TrackOptions? = nil) {
-      facade.trackTyped(WellKnownEvents.signin, [], extras: extras, options: options)
+    ///
+    /// `method` is how the person signed in. Common values: "email", "google",
+    /// "github", "apple", "sso" (an organization's SAML or OIDC identity provider).
+    public func signin(method: String? = nil, extras: [String: Any]? = nil, options: TrackOptions? = nil) {
+      facade.trackTyped(WellKnownEvents.signin, [method], extras: extras, options: options)
     }
 
     /// Tracks `signout`.
@@ -1359,8 +1397,11 @@ extension Pug {
     }
 
     /// Tracks `signup`.
-    public func signup(extras: [String: Any]? = nil, options: TrackOptions? = nil) {
-      facade.trackTyped(WellKnownEvents.signup, [], extras: extras, options: options)
+    ///
+    /// `method` is how the person signed up. Common values: "email", "google",
+    /// "github", "apple", "sso" (an organization's SAML or OIDC identity provider).
+    public func signup(method: String? = nil, extras: [String: Any]? = nil, options: TrackOptions? = nil) {
+      facade.trackTyped(WellKnownEvents.signup, [method], extras: extras, options: options)
     }
 
     /// Tracks `sort_changed`.
@@ -1378,12 +1419,13 @@ extension Pug {
       subscriptionId: String,
       planId: String? = nil,
       reason: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.subscriptionCanceled,
-        [subscriptionId, planId, reason],
+        [subscriptionId, planId, reason, planName],
         extras: extras,
         options: options
       )
@@ -1394,12 +1436,14 @@ extension Pug {
       subscriptionId: String,
       previousPlanId: String? = nil,
       newPlanId: String? = nil,
+      previousPlanName: String? = nil,
+      newPlanName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.subscriptionChanged,
-        [subscriptionId, previousPlanId, newPlanId],
+        [subscriptionId, previousPlanId, newPlanId, previousPlanName, newPlanName],
         extras: extras,
         options: options
       )
@@ -1410,12 +1454,13 @@ extension Pug {
       subscriptionId: String,
       planId: String? = nil,
       reason: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.subscriptionPaused,
-        [subscriptionId, planId, reason],
+        [subscriptionId, planId, reason, planName],
         extras: extras,
         options: options
       )
@@ -1427,12 +1472,13 @@ extension Pug {
       planId: String? = nil,
       amount: Double? = nil,
       currency: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.subscriptionRenewed,
-        [subscriptionId, planId, amount, currency],
+        [subscriptionId, planId, amount, currency, planName],
         extras: extras,
         options: options
       )
@@ -1443,12 +1489,13 @@ extension Pug {
       subscriptionId: String,
       planId: String? = nil,
       reason: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.subscriptionResumed,
-        [subscriptionId, planId, reason],
+        [subscriptionId, planId, reason, planName],
         extras: extras,
         options: options
       )
@@ -1460,12 +1507,13 @@ extension Pug {
       planId: String? = nil,
       amount: Double? = nil,
       currency: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.subscriptionStarted,
-        [subscriptionId, planId, amount, currency],
+        [subscriptionId, planId, amount, currency, planName],
         extras: extras,
         options: options
       )
@@ -1479,12 +1527,13 @@ extension Pug {
       subscriptionId: String,
       planId: String? = nil,
       trialId: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.subscriptionTrialWillEnd,
-        [subscriptionId, planId, trialId],
+        [subscriptionId, planId, trialId, planName],
         extras: extras,
         options: options
       )
@@ -1551,16 +1600,22 @@ extension Pug {
     }
 
     /// Tracks `trial_converted`.
+    ///
+    /// `amount` is the price of the plan the trial converted to. The first charge
+    /// arrives as its own invoice_paid or payment_succeeded, so don't sum the two.
     public func trialConverted(
       trialId: String? = nil,
       subscriptionId: String? = nil,
       planId: String? = nil,
+      amount: Double? = nil,
+      currency: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.trialConverted,
-        [trialId, subscriptionId, planId],
+        [trialId, subscriptionId, planId, amount, currency, planName],
         extras: extras,
         options: options
       )
@@ -1570,10 +1625,11 @@ extension Pug {
     public func trialStarted(
       trialId: String? = nil,
       planId: String? = nil,
+      planName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
-      facade.trackTyped(WellKnownEvents.trialStarted, [trialId, planId], extras: extras, options: options)
+      facade.trackTyped(WellKnownEvents.trialStarted, [trialId, planId, planName], extras: extras, options: options)
     }
 
     /// Tracks `video_completed`.
@@ -1628,12 +1684,15 @@ extension Pug {
       wishlistId: String? = nil,
       price: Double? = nil,
       currency: String? = nil,
+      category: String? = nil,
+      brand: String? = nil,
+      productName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
       facade.trackTyped(
         WellKnownEvents.wishlistAdded,
-        [productId, wishlistId, price, currency],
+        [productId, wishlistId, price, currency, category, brand, productName],
         extras: extras,
         options: options
       )
@@ -1643,10 +1702,20 @@ extension Pug {
     public func wishlistRemoved(
       productId: String,
       wishlistId: String? = nil,
+      price: Double? = nil,
+      currency: String? = nil,
+      category: String? = nil,
+      brand: String? = nil,
+      productName: String? = nil,
       extras: [String: Any]? = nil,
       options: TrackOptions? = nil
     ) {
-      facade.trackTyped(WellKnownEvents.wishlistRemoved, [productId, wishlistId], extras: extras, options: options)
+      facade.trackTyped(
+        WellKnownEvents.wishlistRemoved,
+        [productId, wishlistId, price, currency, category, brand, productName],
+        extras: extras,
+        options: options
+      )
     }
 
     /// Tracks `workspace_created`.
