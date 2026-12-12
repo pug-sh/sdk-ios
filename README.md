@@ -12,17 +12,22 @@ networks.
 
 ## Install
 
-In Xcode, choose File > Add Package Dependencies, enter `https://github.com/pug-sh/sdk-ios` and add
-the `Pug` library to your app's target. In a `Package.swift`:
+In Xcode, choose File > Add Package Dependencies, enter `https://github.com/pug-sh/sdk-ios`, set
+the dependency rule to Up to Next Minor Version, and add the `Pug` library to your app's target.
+In a `Package.swift`:
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/pug-sh/sdk-ios.git", from: "0.2.0"),
+  .package(url: "https://github.com/pug-sh/sdk-ios.git", .upToNextMinor(from: "0.2.0")),
 ],
 targets: [
   .target(name: "YourApp", dependencies: [.product(name: "Pug", package: "sdk-ios")]),
 ],
 ```
+
+Until 1.0, a new minor can change the API or need a newer self-hosted server, so stay on one minor
+and move to the next on purpose, after reading its upgrade notes. A plain `from:` range would take
+every minor up to 1.0 whenever packages are updated.
 
 ### Upgrading from 0.1.1 or earlier
 
@@ -75,11 +80,11 @@ each time one of your view controllers appears on a different screen, and `app_i
 Every call returns at once, can be made from any thread, and never throws: calls run in order on one
 background thread, and failures are logged rather than raised. The one exception is
 `Pug.initialize`, which throws `Pug.ConfigurationError` for a blank project id, an API key that is
-not the project's public key (`pub_…`), or an endpoint that is not an http(s) URL with a host and no
-query or fragment. Calls made before `Pug.initialize` are ignored with a warning, and so is a second
-`Pug.initialize` until `Pug.destroy()`. `Pug.initialize` does no disk or network work on the calling
-thread, so it is safe on the main thread at launch. The consent getters never wait either; see
-[Tracking consent](#tracking-consent).
+not the project's public key (`pub_...`), or an endpoint that is not an http(s) URL with a host and
+no query or fragment. Calls made before `Pug.initialize` are ignored with a warning, and so is a
+second `Pug.initialize` until `Pug.destroy()`. `Pug.initialize` does no disk or network work on the
+calling thread, so it is safe on the main thread at launch. The consent getters never wait either;
+see [Tracking consent](#tracking-consent).
 
 ## Options
 
@@ -296,7 +301,7 @@ settings screen still holds after a restart.
 - `Pug.trackingConsent` is the consent in effect, `Pug.isTrackingEnabled` whether it is granted, and
   `Pug.isConsentPending` whether the user has yet to choose. They answer at once and never wait.
   Right after `Pug.initialize`, while the SDK is still reading the saved choice on its own thread,
-  they answer "not known yet": `nil`, `false` and `true`. `Pug.whenConsentReady { … }` runs its
+  they answer "not known yet": `nil`, `false` and `true`. `Pug.whenConsentReady { ... }` runs its
   closure on the main thread as soon as they answer for this user, on the main thread's next turn if
   they already do.
 
