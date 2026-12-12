@@ -22,7 +22,9 @@ final class ClientCore: @unchecked Sendable {
   private var identifiesInFlight = 0
   private var identifiesSettled: [() -> Void] = []
   // The latest identify() while the server can't take it yet, sent once it can. Not in flight: nothing waits for it.
+  // Stored as it changes, so that destroy and a killed process leave it for the next launch.
   private var keptIdentify: PendingIdentify?
+  private let keptStore: KeptIdentifyStore
   // The app as the worker sees it: whether it is on screen, and whether this visit's app_open was captured, which
   // app_close must follow.
   private var isVisible = false
@@ -134,6 +136,7 @@ final class ClientCore: @unchecked Sendable {
     self.identity = identity
     self.hello = hello
     self.dispatcher = dispatcher
+    keptStore = KeptIdentifyStore(storage: storage, key: keys.keptIdentify, logger: logger)
     hello.onChange { [weak self] in self?.helloChanged() }
   }
 
@@ -145,8 +148,11 @@ final class ClientCore: @unchecked Sendable {
     consent.isPending
   }
 
+  // Built for each call, so its closure lives only as long as the purge.
   private var purge: Purge {
-    Purge(identity: identity, dispatcher: dispatcher, logger: logger)
+    Purge(identity: identity, dispatcher: dispatcher, logger: logger) { [self] in
+      dropKeptIdentify("tracking consent was denied")
+    }
   }
 
   /// Brings the device in line with consent, tracks this launch's install or update, dated `startTime`, and starts
@@ -157,6 +163,7 @@ final class ClientCore: @unchecked Sendable {
     // Dated at initialize: the launch's app_open was dated on the main thread, and may precede this.
     installs.emit { kind, properties in captureInstall(kind, properties, at: startTime) }
     dispatcher.start()
+    restoreKeptIdentify()
     // Asked once state is restored; no call waits for the answer, and what may not run yet waits.
     if consent.isGranted, !configuration.dryRun {
       hello.start()
@@ -225,11 +232,13 @@ final class ClientCore: @unchecked Sendable {
     identifyCalls &+= 1
     let identify = PendingIdentify(request: request, anonymousId: anonymousId, call: identifyCalls)
     // The latest call stands: it replaces a kept one, and is kept itself while identify holds.
-    keptIdentify = nil
     if hello.allows(Packages.profiles) {
+      if keptIdentify != nil {
+        keep(nil)
+      }
       send(identify)
     } else {
-      keptIdentify = identify
+      keep(identify)
     }
   }
 
@@ -309,7 +318,6 @@ final class ClientCore: @unchecked Sendable {
       // The identity that saw this visit's app_open is gone; the next visit opens afresh.
       isOpen = false
       hello.pause()
-      dropKeptIdentify("tracking consent was denied")
     } else if !wasGranted {
       if !configuration.dryRun {
         hello.start()
@@ -370,13 +378,15 @@ final class ClientCore: @unchecked Sendable {
     isDisposed = true
     hello.destroy()
     dispatcher.dispose()
-    dropKeptIdentify("Pug was destroyed")
     // Answers from here on are ignored, so an identify the server applied later would go unrecorded.
     transport.cancelAll()
     fileStorage?.sync()
     let undelivered = dispatcher.undelivered
     if undelivered > 0 {
       logger.debug("Keeping \(eventCount(undelivered)) for the next Pug.initialize()")
+    }
+    if keptIdentify != nil {
+      logger.debug("Keeping identify() for the next Pug.initialize()")
     }
     logger.debug("Pug was destroyed")
     finished()
@@ -431,7 +441,7 @@ final class ClientCore: @unchecked Sendable {
       logger.debug("identify() finished after a later identify(); the later one stands")
     } else {
       // The ask that settled the re-ask already ran the change listener, so the call waits for the next one.
-      keptIdentify = identify
+      keep(identify)
     }
     return true
   }
@@ -451,11 +461,34 @@ final class ClientCore: @unchecked Sendable {
   private func helloChanged() {
     dispatcher.gateChanged()
     guard let kept = keptIdentify, hello.allows(Packages.profiles) else { return }
-    keptIdentify = nil
+    keep(nil)
     send(kept)
   }
 
+  // The kept identify() changed, and so does the copy the next launch restores.
+  private func keep(_ identify: PendingIdentify?) {
+    keptIdentify = identify
+    keptStore.save(identify.map { [$0.stored] } ?? [])
+  }
+
+  // The call an earlier launch kept, once consent's start-up purge has run, waits for the server as this launch's. A
+  // dryRun launch neither restores it nor removes it.
+  private func restoreKeptIdentify() {
+    guard !configuration.dryRun, let stored = keptStore.load().first else { return }
+    identifyCalls &+= 1
+    let request = IdentifyRequest(
+      externalId: stored.externalId,
+      traits: stored.traits,
+      anonymousId: identity.externalId == nil ? stored.anonymousId : nil
+    )
+    keptIdentify = PendingIdentify(request: request, anonymousId: stored.anonymousId, call: identifyCalls)
+    logger.debug("identify() from an earlier launch waits for the server")
+  }
+
+  // Storage may hold a call that memory doesn't, in a dryRun launch or at the start-up purge before the restore, so the
+  // stored copy goes either way.
   private func dropKeptIdentify(_ reason: String) {
+    keptStore.save([])
     guard keptIdentify != nil else { return }
     keptIdentify = nil
     logger.debug("identify() was dropped: \(reason) while it waited for the server")
@@ -515,6 +548,11 @@ private struct PendingIdentify: Sendable {
   let request: IdentifyRequest
   let anonymousId: String
   let call: Int
+
+  // As the next launch restores it.
+  var stored: StoredIdentify {
+    StoredIdentify(externalId: request.externalId, traits: request.traits, anonymousId: anonymousId)
+  }
 }
 
 /// What opting out purges.
@@ -522,6 +560,8 @@ private struct Purge: ConsentPurge {
   let identity: Identity
   let dispatcher: EventDispatcher
   let logger: SafeLogger
+  // The kept identify() is pending outbound data too: it goes wherever the queue goes.
+  let dropKeptIdentify: () -> Void
 
   var isIdentified: Bool {
     identity.externalId != nil
@@ -532,6 +572,7 @@ private struct Purge: ConsentPurge {
     if dropped > 0 {
       logger.debug("Dropped \(eventCount(dropped)) unsent: tracking consent is denied")
     }
+    dropKeptIdentify()
   }
 
   func forgetIdentity() {

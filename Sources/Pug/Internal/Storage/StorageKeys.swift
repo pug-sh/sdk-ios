@@ -6,6 +6,7 @@ struct StorageKeys: Sendable {
   let queue: String
   let consent: String
   let lastVersion: String
+  let keptIdentify: String
 
   init(projectId: String) {
     func key(_ name: String) -> String {
@@ -17,15 +18,16 @@ struct StorageKeys: Sendable {
     queue = key("queue")
     consent = key("consent")
     lastVersion = key("last_version")
+    keptIdentify = key("kept_identify")
   }
 
   var all: [String] {
-    [session, profile, externalId, queue, consent, lastVersion]
+    [session, profile, externalId, queue, consent, lastVersion, keptIdentify]
   }
 
   /// Keys whose presence shows the SDK has run on this device before, which tells an upgrade from a fresh install.
-  /// Consent is a preference rather than activity (and outlives an opt-out purge), and the last version is what
-  /// install detection is deciding.
+  /// Consent is a preference rather than activity (and outlives an opt-out purge), the last version is what install
+  /// detection is deciding, and the kept identify() is left out so that install detection reads what it read before.
   var priorActivity: [String] {
     [session, profile, externalId, queue]
   }

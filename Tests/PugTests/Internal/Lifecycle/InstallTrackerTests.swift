@@ -100,6 +100,19 @@ struct InstallTrackerTests {
     #expect(captured.withLock { $0 } == [Captured(kind: "app_install", properties: ["appVersion": "1.0"])])
   }
 
+  @Test("a stored identify is not prior activity")
+  func keptIdentifyIsNotActivity() {
+    memory.setString(
+      #"{"format":1,"calls":[{"externalId":"user-1","traits":{},"anonymousId":"anon-1"}]}"#,
+      forKey: keys.keptIdentify)
+    let tracker = makeTracker()
+
+    tracker.check(appVersion: "1.0") { nil }
+    tracker.emit(capture)
+
+    #expect(captured.withLock { $0 } == [Captured(kind: "app_install", properties: ["appVersion": "1.0"])])
+  }
+
   @Test("an event consent kept back waits for the next emit")
   func heldBack() {
     let tracker = makeTracker()

@@ -1159,8 +1159,9 @@ struct ClientTests {
     #expect(logger.debugs.contains("identify() finished after the identity was reset; it was not applied"))
   }
 
-  @Test("destroy drops a kept identify")
-  func destroyDropsKeptIdentify() throws {
+  @Test("a kept identify survives destroy")
+  func keptIdentifySurvivesDestroy() throws {
+    storage.setString(#"{"anonymousId":"anon-1"}"#, forKey: keys.profile)
     transport.answerNextHello(Self.identifyHolds())
     let client = try makeClient()
     client.identify("user-1", traits: nil)
@@ -1171,7 +1172,171 @@ struct ClientTests {
 
     #expect(client.teardown.isFinished)
     #expect(transport.identifies.isEmpty)
-    #expect(logger.debugs.contains("identify() was dropped: Pug was destroyed while it waited for the server"))
+    #expect(keptCalls() == [StoredIdentify(externalId: "user-1", traits: [:], anonymousId: "anon-1")])
+    #expect(logger.debugs.contains("Keeping identify() for the next Pug.initialize()"))
+
+    // The next launch, on a server that now takes identify.
+    _ = try makeClient(after: client.teardown)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies == [IdentifyRequest(externalId: "user-1", traits: [:], anonymousId: "anon-1")])
+    #expect(logger.debugs.contains("identify() from an earlier launch waits for the server"))
+    #expect(storage.string(forKey: keys.externalId) == "user-1")
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("a kept identify survives a killed process")
+  func keptIdentifySurvivesKill() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let killed = TestScheduler(startMillis: Self.start)
+    let client = try makeClient(scheduler: killed)
+    client.identify("user-1", traits: nil)
+    killed.runCurrent()
+    #expect(transport.helloRequests.count == 1)
+
+    // The process dies holding the call: no destroy, and its worker never runs again.
+    _ = try makeClient()
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.map(\.externalId) == ["user-1"])
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("an unreadable stored identify is dropped")
+  func unreadableKeptIdentify() throws {
+    storage.setString("not json", forKey: keys.keptIdentify)
+
+    _ = try makeClient()
+    scheduler.runCurrent()
+
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+    #expect(logger.debugs.contains("A stored identify() could not be read; it was dropped"))
+    #expect(transport.identifies.isEmpty)
+  }
+
+  @Test("a restored identify made under another anonymous id links nothing")
+  func restoredUnderAnotherAnonymousId() throws {
+    storeKeptIdentify(anonymousId: "anon-0")
+
+    _ = try makeClient()
+    scheduler.runCurrent()
+
+    // The server links that history; the client, now on anon-1, applies nothing.
+    #expect(transport.identifies == [IdentifyRequest(externalId: "user-1", traits: [:], anonymousId: "anon-0")])
+    #expect(logger.debugs.contains("identify() finished after the identity was reset; it was not applied"))
+    #expect(storage.string(forKey: keys.externalId) == nil)
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("dryRun leaves a stored identify alone")
+  func dryRunLeavesKeptIdentify() throws {
+    storeKeptIdentify()
+    let stored = storage.string(forKey: keys.keptIdentify)
+    let client = try makeClient { $0.dryRun = true }
+    scheduler.runCurrent()
+
+    client.destroy()
+    scheduler.runCurrent()
+
+    #expect(client.teardown.isFinished)
+    #expect(storage.string(forKey: keys.keptIdentify) == stored)
+    #expect(!logger.debugs.contains("identify() from an earlier launch waits for the server"))
+  }
+
+  @Test("reset() removes the stored identify")
+  func resetRemovesKeptIdentify() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+
+    client.reset()
+    scheduler.runCurrent()
+
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+    // The next launch, on a server that now takes identify, has nothing to send.
+    client.destroy()
+    scheduler.runCurrent()
+    _ = try makeClient(after: client.teardown)
+    scheduler.runCurrent()
+    #expect(transport.identifies.isEmpty)
+  }
+
+  @Test("reset() in a dryRun launch removes the stored identify")
+  func dryRunResetRemovesKeptIdentify() throws {
+    storeKeptIdentify()
+    let client = try makeClient { $0.dryRun = true }
+    scheduler.runCurrent()
+
+    client.reset()
+    scheduler.runCurrent()
+
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("an opt-out removes the stored identify")
+  func optOutRemovesKeptIdentify() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+    client.identify("user-1", traits: nil)
+    scheduler.runCurrent()
+    #expect(keptCalls().map(\.externalId) == ["user-1"])
+
+    client.optOutTracking()
+    scheduler.runCurrent()
+
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("a recorded denial at start drops the stored identify")
+  func recordedDenialDropsKeptIdentify() throws {
+    storage.setString("denied", forKey: keys.consent)
+    storeKeptIdentify()
+
+    _ = try makeClient()
+    scheduler.runCurrent()
+
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+    #expect(transport.identifies.isEmpty)
+  }
+
+  @Test("a denial by default at start drops the stored identify")
+  func defaultDenialDropsKeptIdentify() throws {
+    storeKeptIdentify()
+
+    _ = try makeClient { $0.defaultTrackingConsent = .denied }
+    scheduler.runCurrent()
+
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+    #expect(transport.identifies.isEmpty)
+  }
+
+  @Test("a newer identify replaces the stored one")
+  func newerIdentifyReplacesStored() throws {
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+    client.identify("user-1", traits: nil)
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+    #expect(keptCalls().map(\.externalId) == ["user-2"])
+
+    // Hello's next ask lets identify run: user-2 goes, is answered unimplemented, and its re-ask fails, so it is kept.
+    transport.hold()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+    #expect(transport.identifies.map(\.externalId) == ["user-2"])
+    transport.failNextIdentify(.unimplemented)
+    transport.failNextHello(.unavailable)
+    transport.releaseAll()
+    scheduler.runCurrent()
+    #expect(keptCalls().map(\.externalId) == ["user-2"])
+
+    // The last answer still lets identify run, so the newer call goes out in its place.
+    client.identify("user-3", traits: nil)
+    scheduler.runCurrent()
+
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+    #expect(transport.identifies.map(\.externalId) == ["user-2", "user-3"])
   }
 
   @Test("destroy during the re-ask of an identify answered unimplemented does not wait for it")
@@ -1187,9 +1352,10 @@ struct ClientTests {
     client.destroy()
     scheduler.runCurrent()
 
-    // Destroy ends the hanging ask: the call settles with no fresh answer, is kept, and goes with the client.
+    // Destroy ends the hanging ask: the call settles with no fresh answer, is kept, and waits for the next launch.
     #expect(client.teardown.isFinished)
-    #expect(logger.debugs.contains("identify() was dropped: Pug was destroyed while it waited for the server"))
+    #expect(logger.debugs.contains("Keeping identify() for the next Pug.initialize()"))
+    #expect(keptCalls().map(\.externalId) == ["user-1"])
     #expect(logger.errors.isEmpty)
   }
 
@@ -1352,6 +1518,7 @@ struct ClientTests {
   private func makeClient(
     after previous: Teardown? = nil,
     platform: FakePlatform? = nil,
+    scheduler: TestScheduler? = nil,
     _ configure: (inout Pug.Options) -> Void = { _ in }
   ) throws -> Client {
     var options = Pug.Options(apiKey: "pub_key")
@@ -1359,11 +1526,12 @@ struct ClientTests {
     options.storage = storage
     options.debug = true
     configure(&options)
+    let worker = scheduler ?? self.scheduler
     let client = Client(
       configuration: try Configuration(projectId: Self.project, options: options),
       transport: transport,
-      scheduler: scheduler,
-      clock: scheduler,
+      scheduler: worker,
+      clock: worker,
       platform: platform ?? self.platform,
       ids: ids,
       random: { 0.5 }
@@ -1376,6 +1544,20 @@ struct ClientTests {
     let raw = try #require(storage.string(forKey: keys.queue))
     let array = try #require(StoredJSON.parse(raw) as? [Any])
     return try array.map { try #require(EventJSON.decode($0)) }
+  }
+
+  private func keptCalls() -> [StoredIdentify] {
+    KeptIdentifyStore(
+      storage: SafeStorage(storage, logger: logger.safe()), key: keys.keptIdentify, logger: logger.safe()
+    ).load()
+  }
+
+  // identify("user-1"), with no traits, kept by an earlier launch under `anonymousId`, on a device on anon-1.
+  private func storeKeptIdentify(anonymousId: String = "anon-1") {
+    storage.setString(#"{"anonymousId":"anon-1"}"#, forKey: keys.profile)
+    storage.setString(
+      #"{"format":1,"calls":[{"externalId":"user-1","traits":{},"anonymousId":"\#(anonymousId)"}]}"#,
+      forKey: keys.keptIdentify)
   }
 
   private func event(_ kind: String) -> Event {
