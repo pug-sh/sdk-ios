@@ -1477,6 +1477,41 @@ struct ClientTests {
     #expect(storage.string(forKey: keys.keptIdentify) == nil)
   }
 
+  @Test("reset() drops a restored identify")
+  func resetDropsRestoredIdentify() throws {
+    storeKeptIdentify()
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+    scheduler.runCurrent()
+
+    client.reset()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.isEmpty)
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+    #expect(logger.debugs.contains("identify() was dropped: reset() ran while it waited for the server"))
+  }
+
+  @Test("an opt-out drops a restored identify")
+  func optOutDropsRestoredIdentify() throws {
+    storeKeptIdentify()
+    transport.answerNextHello(Self.identifyHolds())
+    let client = try makeClient()
+    scheduler.runCurrent()
+
+    // Opting back in asks Hello again, on a server that now takes identify.
+    client.optOutTracking()
+    client.optInTracking()
+    scheduler.advanceTime(by: Self.holdRecheckMillis)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.isEmpty)
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+    #expect(
+      logger.debugs.contains("identify() was dropped: tracking consent was denied while it waited for the server"))
+  }
+
   @Test("destroy during the re-ask of an identify answered unimplemented does not wait for it")
   func destroyDuringIdentifyReask() throws {
     let client = try makeClient()
