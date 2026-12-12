@@ -275,8 +275,9 @@ Pug.destroy()        // Stop the SDK after a final flush of at most ten seconds.
 ```
 
 Events queued before `reset()` keep the user they were tracked for, and `reset()` sends them without
-waiting for the next batch. `destroy()` keeps identity, persisted consent and undelivered events for
-the next `Pug.initialize`, which waits for the teardown to finish.
+waiting for the next batch. `destroy()` keeps identity, persisted consent, undelivered events and an
+`identify` the server can't take yet for the next `Pug.initialize`, which waits for the teardown to
+finish.
 
 ## Tracking consent
 
@@ -350,11 +351,12 @@ app comes to the foreground or a screen appears, the rest once per launch.
   still lose single events, such as one that breaks a
   validation rule: a warning gives the server's reasons and names the first three invalid events
   with the rules they broke.
-- Undelivered events, identity and consent are kept in files under the app's Application Support
-  directory, in `<bundle id>/pug`, which is excluded from backups: they survive restarts but are not
-  restored onto another device. Deleting the app deletes them, so a reinstall is a new install with
-  a new anonymous id. Writes are grouped and land within a second, and at once when the app enters
-  the background, on `Pug.flush()` and on `Pug.destroy()`.
+- Undelivered events, an `identify` the server can't take yet, identity and consent are kept in
+  files under the app's Application Support directory, in `<bundle id>/pug`, which is excluded from
+  backups: they survive restarts but are not restored onto another device. Deleting the app deletes
+  them, so a reinstall is a new install with a new anonymous id. Writes are grouped and land within
+  a second, and at once when the app enters the background, on `Pug.flush()` and on
+  `Pug.destroy()`.
 - The files can be read once the device has been unlocked after a restart. When iOS launches the app
   in the background before that, the SDK starts at the unlock, and the calls made meanwhile run
   then.
@@ -380,8 +382,10 @@ otherwise lose, rather than send what the server would drop:
 - Events stay queued, up to `batchMaxQueueSize` (past that the oldest are dropped), and are sent
   once the server is upgraded. Like any undelivered event, they are kept on the device and survive
   restarts, unless `storage` is `Pug.MemoryStorage()`.
-- `identify` keeps only the latest call, in memory, and sends it when the hold ends, unless
-  `reset()`, an opt-out or `Pug.destroy()` comes first.
+- `identify` keeps only the latest call, and sends it when the hold ends. Like an undelivered event,
+  it is kept on the device and survives `Pug.destroy()` and restarts, and the next launch sends it
+  before any newer call. `reset()` removes it, and so does denying tracking consent, which drops
+  queued events too.
 - An error in the log says why, once, with a link to what to do about it:
 
   ```text
