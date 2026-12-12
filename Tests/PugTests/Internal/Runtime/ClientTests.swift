@@ -1512,6 +1512,66 @@ struct ClientTests {
       logger.debugs.contains("identify() was dropped: tracking consent was denied while it waited for the server"))
   }
 
+  @Test("a restored identify whose send fails is dropped, and the newer call goes")
+  func restoredIdentifyFailsNewerGoes() throws {
+    storeKeptIdentify()
+    transport.holdHello()
+    let client = try makeClient()
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unavailable)
+
+    // Hello lets identify run: user-1 goes and fails, which settles it.
+    transport.releaseHello()
+    scheduler.runCurrent()
+
+    #expect(logger.errors.contains { $0.hasPrefix("identify() failed") })
+    // Nothing linked anon-1, so user-2 carries it.
+    #expect(transport.identifies.map(\.externalId) == ["user-1", "user-2"])
+    #expect(transport.identifies.last == IdentifyRequest(externalId: "user-2", traits: [:], anonymousId: "anon-1"))
+    #expect(storage.string(forKey: keys.externalId) == "user-2")
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("a restored identify answered unimplemented whose re-ask lets it run is dropped, and the newer call goes")
+  func restoredIdentifyUnimplementedNewerGoes() throws {
+    storeKeptIdentify()
+    transport.holdHello()
+    let client = try makeClient()
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+    transport.failNextIdentify(.unimplemented)
+
+    // Hello lets identify run: user-1 goes, is answered unimplemented, and the re-ask's fresh answer still lets
+    // identify run.
+    transport.releaseHello()
+    scheduler.runCurrent()
+
+    #expect(transport.helloRequests.count == 2)
+    #expect(logger.errors.contains { $0.hasPrefix("identify() failed") })
+    #expect(transport.identifies.map(\.externalId) == ["user-1", "user-2"])
+    #expect(storage.string(forKey: keys.externalId) == "user-2")
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("a newer identify replaces the second call an earlier launch kept")
+  func newerIdentifyReplacesSecondStored() throws {
+    storeKeptIdentify(externalIds: ["user-1", "user-k"])
+    transport.holdHello()
+    let client = try makeClient()
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+    // The newest call takes the second place; the first stays first.
+    #expect(keptCalls().map(\.externalId) == ["user-1", "user-2"])
+
+    transport.releaseHello()
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.map(\.externalId) == ["user-1", "user-2"])
+    #expect(storage.string(forKey: keys.externalId) == "user-2")
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
   @Test("destroy during the re-ask of an identify answered unimplemented does not wait for it")
   func destroyDuringIdentifyReask() throws {
     let client = try makeClient()
@@ -1725,12 +1785,12 @@ struct ClientTests {
     ).load()
   }
 
-  // identify("user-1"), with no traits, kept by an earlier launch under `anonymousId`, on a device on anon-1.
-  private func storeKeptIdentify(anonymousId: String = "anon-1") {
+  // identify() calls with no traits, user-1 alone by default, kept by an earlier launch under `anonymousId`, on a
+  // device on anon-1.
+  private func storeKeptIdentify(anonymousId: String = "anon-1", externalIds: [String] = ["user-1"]) {
     storage.setString(#"{"anonymousId":"anon-1"}"#, forKey: keys.profile)
-    storage.setString(
-      #"{"format":1,"calls":[{"externalId":"user-1","traits":{},"anonymousId":"\#(anonymousId)"}]}"#,
-      forKey: keys.keptIdentify)
+    let calls = externalIds.map { #"{"externalId":"\#($0)","traits":{},"anonymousId":"\#(anonymousId)"}"# }
+    storage.setString(#"{"format":1,"calls":[\#(calls.joined(separator: ","))]}"#, forKey: keys.keptIdentify)
   }
 
   private func event(_ kind: String) -> Event {
