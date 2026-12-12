@@ -22,7 +22,10 @@ final class EndToEndTests {
   @Test("tracked events reach the server as one batch")
   func batch() async throws {
     try acknowledge(3)
-    let client = try makeClient { $0.batchMaxSize = 3 }
+    // Hello's answer sends whatever is queued when it lands, so it is held until all three are.
+    server.holdHello()
+    let storage = Pug.MemoryStorage()
+    let client = try makeClient(storage: storage) { $0.batchMaxSize = 3 }
 
     client.track("checkout_started", properties: ["cartId": "c1", "items": 2], options: nil)
     client.track("add_to_cart", properties: ["price": 9.99], options: nil)
@@ -32,6 +35,8 @@ final class EndToEndTests {
     let hello = try await poll { server.requests.first }
     #expect(hello.url?.path == HTTPTransport.helloPath)
     #expect(try Public_Protocol_V1_CheckCompatibilityRequest(serializedBytes: hello.body).sdk == "sdk-ios")
+    _ = try await poll { queued(storage) == 3 ? true : nil }
+    server.releaseHello()
     let request = try await request(0)
     #expect(request.url?.path == "/sdk.events.v1.EventsService/BatchCreate")
     let events = try Sdk_Events_V1_BatchCreateRequest(serializedBytes: request.body).events
@@ -123,6 +128,14 @@ final class EndToEndTests {
   /// it.
   private func request(_ index: Int) async throws -> StubServer.Request {
     try await poll { server.requests.filter { $0.url?.path != HTTPTransport.helloPath }.dropFirst(index).first }
+  }
+
+  // How many events storage's queue holds.
+  private func queued(_ storage: Pug.MemoryStorage) -> Int {
+    guard let json = storage.string(forKey: StorageKeys(projectId: Self.project).queue),
+      let events = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [Any]
+    else { return 0 }
+    return events.count
   }
 
   // The link lands on the worker after the answer, so it can trail the server seeing the request.

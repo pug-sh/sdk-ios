@@ -8,8 +8,8 @@ import FoundationNetworking
 #endif
 
 /// A scripted server behind `StubProtocol`: requests to `endpoint` are recorded and answered with the replies queued by
-/// `enqueue`, in order, except that given a `helloAnswer` it answers every `Hello` with that on its own. Each server
-/// has a host of its own, so tests run in parallel.
+/// `enqueue`, in order, except that given a `helloAnswer` it answers every `Hello` with that on its own, at once unless
+/// `holdHello()` holds it. Each server has a host of its own, so tests run in parallel.
 final class StubServer: Sendable {
   enum Reply: Sendable {
     case response(status: Int, headers: [String: String], body: [UInt8])
@@ -27,9 +27,17 @@ final class StubServer: Sendable {
     let body: [UInt8]
   }
 
+  /// Answers a held request later, from the thread that releases it: a protocol client takes calls from any thread.
+  /// Unchecked, since it holds the `URLProtocol` it answers for.
+  struct Answerer: @unchecked Sendable {
+    let answer: (Reply) -> Void
+  }
+
   private struct State: Sendable {
     var replies: [Reply] = []
     var requests: [Request] = []
+    var holdsHello = false
+    var heldHellos: [Answerer] = []
   }
 
   fileprivate static let servers = Locked<[String: StubServer]>([:])
@@ -80,18 +88,46 @@ final class StubServer: Sendable {
     enqueue(.response(status: 200, headers: ["Content-Type": "application/proto"], body: body))
   }
 
+  /// Holds the answer to every Hello from now on, until `releaseHello()`, so that a test decides when the SDK learns
+  /// it.
+  func holdHello() {
+    state.withLock { $0.holdsHello = true }
+  }
+
+  /// Answers the Hellos held so far, and every later one at once.
+  func releaseHello() {
+    let held = state.withLock { state in
+      state.holdsHello = false
+      defer { state.heldHellos = [] }
+      return state.heldHellos
+    }
+    guard let helloAnswer else { return }
+    for hello in held {
+      hello.answer(Self.hello(helloAnswer))
+    }
+  }
+
   func close() {
     _ = Self.servers.withLock { $0.removeValue(forKey: host) }
   }
 
-  fileprivate func reply(to request: Request) -> Reply {
+  /// The reply to `request`, or nil for a Hello whose answer is held, which `later` gives once it is released.
+  fileprivate func reply(to request: Request, later: Answerer) -> Reply? {
     state.withLock { state in
       state.requests.append(request)
       if let helloAnswer, request.url?.path == HTTPTransport.helloPath {
-        return .response(status: 200, headers: ["Content-Type": "application/proto"], body: helloAnswer)
+        guard !state.holdsHello else {
+          state.heldHellos.append(later)
+          return nil
+        }
+        return Self.hello(helloAnswer)
       }
       return state.replies.isEmpty ? Reply.failure(URLError(.resourceUnavailable)) : state.replies.removeFirst()
     }
+  }
+
+  private static func hello(_ answer: [UInt8]) -> Reply {
+    .response(status: 200, headers: ["Content-Type": "application/proto"], body: answer)
   }
 }
 
@@ -118,7 +154,16 @@ final class StubProtocol: URLProtocol {
       headers: request.allHTTPHeaderFields ?? [:],
       body: Self.body(of: request)
     )
-    switch server.reply(to: recorded) {
+    let later = StubServer.Answerer { [self] reply in answer(reply, client: client) }
+    if let reply = server.reply(to: recorded, later: later) {
+      answer(reply, client: client)
+    }
+  }
+
+  override func stopLoading() {}
+
+  private func answer(_ reply: StubServer.Reply, client: any URLProtocolClient) {
+    switch reply {
     case .response(let status, let headers, let body):
       respond(status: status, headers: headers, body: body, client: client)
       client.urlProtocolDidFinishLoading(self)
@@ -130,8 +175,6 @@ final class StubProtocol: URLProtocol {
       client.urlProtocol(self, didFailWithError: error)
     }
   }
-
-  override func stopLoading() {}
 
   private func respond(status: Int, headers: [String: String], body: [UInt8], client: any URLProtocolClient) {
     guard let url = request.url,
