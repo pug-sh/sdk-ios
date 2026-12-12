@@ -49,8 +49,8 @@ public enum Pug {
     facade.flush()
   }
 
-  /// Stops Pug after a final flush of at most ten seconds. Identity, stored consent and undelivered events are kept for
-  /// the next `initialize`, which waits for this to finish.
+  /// Stops Pug after a final flush of at most ten seconds. Identity, stored consent, undelivered events and an
+  /// `identify` call the server can't take yet are kept for the next `initialize`, which waits for this to finish.
   public static func destroy() {
     facade.destroy()
   }

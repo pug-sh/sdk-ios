@@ -13,6 +13,10 @@ final class HTTPTransport: Transport {
 
   private static let userAgent = "pug-ios/\(sdkVersion)"
 
+  static let batchCreatePath = "/sdk.events.v1.EventsService/BatchCreate"
+  static let identifyPath = "/sdk.profiles.v1.ProfilesSDKService/Identify"
+  static let helloPath = "/public.protocol.v1.ProtocolService/CheckCompatibility"
+
   /// Starts a request's deadline. `dispatchDeadlineTimer` is the real one; a test can fire deadlines itself.
   typealias DeadlineTimer = @Sendable (_ milliseconds: Int, _ expire: @escaping @Sendable () -> Void) -> Void
 
@@ -22,6 +26,7 @@ final class HTTPTransport: Transport {
 
   private let batchURL: URL?
   private let identifyURL: URL?
+  private let helloURL: URL?
   private let apiKey: String
   private let batchTimeoutMillis: Int
   private let identifyTimeoutMillis: Int
@@ -44,8 +49,9 @@ final class HTTPTransport: Transport {
     }
     let scheme = endpoint.scheme?.lowercased()
     let isHTTP = scheme == "http" || scheme == "https"
-    batchURL = isHTTP ? URL(string: base + "/sdk.events.v1.EventsService/BatchCreate") : nil
-    identifyURL = isHTTP ? URL(string: base + "/sdk.profiles.v1.ProfilesSDKService/Identify") : nil
+    batchURL = isHTTP ? URL(string: base + Self.batchCreatePath) : nil
+    identifyURL = isHTTP ? URL(string: base + Self.identifyPath) : nil
+    helloURL = isHTTP ? URL(string: base + Self.helloPath) : nil
     self.apiKey = apiKey
     self.batchTimeoutMillis = batchTimeoutMillis
     self.identifyTimeoutMillis = identifyTimeoutMillis
@@ -75,6 +81,22 @@ final class HTTPTransport: Transport {
     }
   }
 
+  // CheckCompatibility is a public RPC, so it goes without the key. Unlike an acknowledgement, an answer that can't be
+  // read whole is no answer: it is retried.
+  func hello(_ request: HelloRequest, completion: @escaping @Sendable (Result<HelloResponse, TransportError>) -> Void) {
+    post(Wire.encodeHelloRequest(request), to: helloURL, timeoutMillis: batchTimeoutMillis, withAPIKey: false) {
+      result in
+      completion(
+        result.flatMap { response in
+          guard !response.isCut, let answer = try? Wire.decodeHelloResponse(response.body) else {
+            return .failure(TransportError(.unavailable, "could not decode the server's CheckCompatibility answer"))
+          }
+          return .success(answer)
+        }
+      )
+    }
+  }
+
   func cancelAll() {
     delegate.cancelAll()
   }
@@ -83,6 +105,7 @@ final class HTTPTransport: Transport {
     _ body: [UInt8],
     to url: URL?,
     timeoutMillis: Int,
+    withAPIKey: Bool = true,
     completion: @escaping @Sendable (Result<Response, TransportError>) -> Void
   ) {
     guard let url else {
@@ -94,7 +117,9 @@ final class HTTPTransport: Transport {
     request.httpBody = Data(body)
     request.setValue("application/proto", forHTTPHeaderField: "Content-Type")
     request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
-    request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
+    if withAPIKey {
+      request.setValue(apiKey, forHTTPHeaderField: "X-Api-Key")
+    }
     request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
     delegate.start(session.dataTask(with: request), timeoutMillis: timeoutMillis) { result in
       completion(result.flatMap(Self.validated))

@@ -44,3 +44,22 @@ struct InvalidEvent: Equatable, Sendable {
   var index: Int64
   var violations: [String]
 }
+
+struct HelloRequest: Equatable, Sendable {
+  let sdk: String
+  let sdkVersion: String
+  /// Each package the SDK needs, at the minor it was built against. Encoded sorted by key.
+  let requires: [String: Int]
+}
+
+struct HelloResponse: Equatable, Sendable {
+  let packages: [ProtocolPackage]
+}
+
+/// `status` stays the wire number, so a status newer than this release survives decoding as itself.
+struct ProtocolPackage: Equatable, Sendable {
+  let name: String
+  let minor: Int
+  let status: Int
+  let sunset: String
+}

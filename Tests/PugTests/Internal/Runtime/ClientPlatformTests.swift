@@ -76,6 +76,8 @@ final class ClientPlatformTests {
   func backgroundSends() throws {
     let platform = FakePlatform()
     let client = try makeClient(platform) { $0.batchMaxWait = 60 }
+    // Hello answers first.
+    scheduler.runCurrent()
 
     platform.foreground()
     client.track("a", properties: nil, options: nil)
@@ -161,6 +163,8 @@ final class ClientPlatformTests {
     platform.background()
     scheduler.runCurrent()
     client.optInTracking()
+    // Opting in asks Hello, which answers before the next visit.
+    scheduler.runCurrent()
     platform.foreground()
     platform.background()
     scheduler.runCurrent()
@@ -487,6 +491,8 @@ final class ClientPlatformTests {
       $0.storage = nil
       $0.batchMaxWait = 60
     }
+    // Hello answers first.
+    scheduler.runCurrent()
 
     client.track("a", properties: nil, options: nil)
     scheduler.runCurrent()
@@ -504,6 +510,8 @@ final class ClientPlatformTests {
       $0.storage = nil
       $0.batchMaxWait = 60
     }
+    // Hello answers first.
+    scheduler.runCurrent()
     client.track("a", properties: nil, options: nil)
     scheduler.advanceTime(by: FileStorage.syncDelayMillis)
     scheduler.runCurrent()
@@ -543,6 +551,8 @@ final class ClientPlatformTests {
     let directory = root.appendingPathComponent("pug")
     transport.batchFailure = .unavailable
     let first = try makeClient(FakePlatform(directory: directory)) { $0.storage = nil }
+    // Hello answers first.
+    scheduler.runCurrent()
     first.track("a", properties: nil, options: nil)
     first.destroy()
     scheduler.runCurrent()
@@ -646,6 +656,8 @@ final class ClientPlatformTests {
       $0.storage = nil
       $0.batchMaxWait = 60
     }
+    // Hello answers first.
+    scheduler.runCurrent()
 
     client.track("a", properties: nil, options: nil)
     scheduler.runCurrent()
@@ -729,6 +741,51 @@ final class ClientPlatformTests {
     #expect(logger.warnings.isEmpty)
   }
 
+  @Test("coming to the foreground re-asks a hold")
+  func foregroundReasks() throws {
+    transport.answerNextHello(
+      .success(
+        HelloResponse(packages: [
+          ProtocolPackage(name: Packages.events, minor: 1, status: 3, sunset: ""),
+          ProtocolPackage(name: Packages.profiles, minor: 1, status: 1, sunset: ""),
+        ])
+      )
+    )
+    let platform = FakePlatform()
+    _ = try makeClient(platform)
+    scheduler.runCurrent()
+    #expect(transport.helloRequests.count == 1)
+
+    platform.foreground()
+    scheduler.runCurrent()
+
+    #expect(transport.helloRequests.count == 2)
+  }
+
+  // The settle ends the app's background task, so it must come while nothing can be sent.
+  @Test("going to the background while events hold still settles and stores the queue")
+  func backgroundWhileHeld() throws {
+    transport.holdHello()
+    let directory = root.appendingPathComponent("pug")
+    let platform = FakePlatform(directory: directory)
+    let client = try makeClient(platform) {
+      $0.storage = nil
+      $0.autoOpenCloseEvents = false
+    }
+    let settled = Locked(false)
+
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+    #expect(try storedKinds(directory).isEmpty)
+    platform.background { settled.withLock { $0 = true } }
+    scheduler.runCurrent()
+
+    // The drain settles at once without sending, and storage is written all the same.
+    #expect(settled.withLock { $0 })
+    #expect(transport.batches.isEmpty)
+    #expect(try storedKinds(directory) == ["a"])
+  }
+
   private func makeClient(
     _ platform: FakePlatform = FakePlatform(),
     after previous: Teardown? = nil,
@@ -759,6 +816,8 @@ final class ClientPlatformTests {
   private func storeQueuedEvent(in directory: URL) throws -> Client {
     transport.batchFailure = .unavailable
     let client = try makeClient(FakePlatform(directory: directory)) { $0.storage = nil }
+    // Hello answers first, so the final flush sends, and fails.
+    scheduler.runCurrent()
     client.track("a", properties: nil, options: nil)
     client.destroy()
     scheduler.runCurrent()

@@ -169,6 +169,75 @@ struct WireTests {
     }
   }
 
+  @Test("a hello request decodes with swift-protobuf to the same message")
+  func helloRequestMatchesReference() throws {
+    let request = HelloRequest(
+      sdk: "sdk-ios",
+      sdkVersion: "0.3.0",
+      requires: ["sdk.profiles.v1": 2, "sdk.events.v1": 1]
+    )
+
+    let encoded = Wire.encodeHelloRequest(request)
+
+    // The encoder sorts the map by key, as swift-protobuf's deterministic output does.
+    let reference = ReferenceMessages.hello(request)
+    #expect(try encoded == reference.deterministicBytes())
+    #expect(try Public_Protocol_V1_CheckCompatibilityRequest(serializedBytes: encoded) == reference)
+  }
+
+  @Test("a hello response decodes what swift-protobuf writes")
+  func helloResponseDecodes() throws {
+    let answer = ReferenceMessages.helloAnswer(helloPackages, serverVersion: "v0.0.70")
+
+    #expect(try Wire.decodeHelloResponse(answer.serializedBytes()) == HelloResponse(packages: decodedHelloPackages))
+  }
+
+  @Test("a hello response skips fields a newer server adds")
+  func helloResponseSkipsUnknownFields() throws {
+    // Written by hand, since swift-protobuf moves unknown fields to the end: here they come ahead of the fields
+    // read after them, so a field not skipped whole throws the rest off. In the response, field 9 and the server
+    // version; in the third package, field 7 as a varint and field 8 holding bytes that read as a minor of 99.
+    let text = Array("a field from a newer server".utf8)
+    let version = Array("v0.0.70".utf8)
+    var answer: [UInt8] = [0x4A, UInt8(text.count)] + text + [0x12, UInt8(version.count)] + version
+    for (index, package) in helloPackages.enumerated() {
+      var bytes: [UInt8] = try package.serializedBytes()
+      if index == 2 {
+        bytes = [0x38, 0x2A, 0x42, 0x02, 0x10, 0x63] + bytes
+      }
+      answer += [0x0A, UInt8(bytes.count)] + bytes
+    }
+
+    #expect(try Wire.decodeHelloResponse(answer) == HelloResponse(packages: decodedHelloPackages))
+  }
+
+  @Test("a hello response reads a minor as the int32 it is, so a negative one stays negative")
+  func helloResponseMinorIsInt32() throws {
+    let answer = ReferenceMessages.helloAnswer([
+      ReferenceMessages.protocolPackage("sdk.events.v1", minor: Int32.max, status: .served),
+      ReferenceMessages.protocolPackage("sdk.profiles.v1", minor: -1, status: .served),
+    ])
+
+    #expect(try Wire.decodeHelloResponse(answer.serializedBytes()).packages.map(\.minor) == [2_147_483_647, -1])
+  }
+
+  // A duplicate entry, a status this release doesn't know (9), and a package with neither minor nor status.
+  private let helloPackages = [
+    ReferenceMessages.protocolPackage("sdk.events.v1", minor: 3, status: .served),
+    ReferenceMessages.protocolPackage("sdk.events.v1", minor: 9, status: .disabled),
+    ReferenceMessages.protocolPackage("sdk.profiles.v1", minor: 1, status: .deprecated, sunset: "2027-06-01"),
+    ReferenceMessages.protocolPackage("shared.insights.v1", status: .UNRECOGNIZED(9)),
+    ReferenceMessages.protocolPackage("x.y.v1"),
+  ]
+
+  private let decodedHelloPackages = [
+    ProtocolPackage(name: "sdk.events.v1", minor: 3, status: 1, sunset: ""),
+    ProtocolPackage(name: "sdk.events.v1", minor: 9, status: 3, sunset: ""),
+    ProtocolPackage(name: "sdk.profiles.v1", minor: 1, status: 2, sunset: "2027-06-01"),
+    ProtocolPackage(name: "shared.insights.v1", minor: 0, status: 9, sunset: ""),
+    ProtocolPackage(name: "x.y.v1", minor: 0, status: 0, sunset: ""),
+  ]
+
   @Test("decodes a batch response and skips unknown fields")
   func decodesResponse() throws {
     let reference = ReferenceMessages.batchResponse(

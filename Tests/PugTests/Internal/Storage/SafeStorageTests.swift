@@ -112,6 +112,7 @@ struct SafeStorageTests {
         "__pug_proj_1_queue__",
         "__pug_proj_1_consent__",
         "__pug_proj_1_last_version__",
+        "__pug_proj_1_kept_identify__",
       ]
     )
     #expect(keys.priorActivity == [keys.session, keys.profile, keys.externalId, keys.queue])

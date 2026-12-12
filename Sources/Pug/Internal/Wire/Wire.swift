@@ -1,6 +1,7 @@
 // Field numbers mirror proto/sdk/events/v1/events.proto, proto/sdk/profiles/v1/profiles.proto,
-// proto/common/v1/property_value.proto and google/protobuf/{timestamp,duration,struct}.proto. Map entries are
-// written in UTF-16 key order, which is what protobuf-java's deterministic serialization produces.
+// proto/common/v1/property_value.proto, proto/public/protocol/v1/protocol.proto and
+// google/protobuf/{timestamp,duration,struct}.proto. Map entries are written in UTF-16 key order, which is what
+// protobuf-java's deterministic serialization produces.
 enum Wire {
   static func encodeBatchCreateRequest(_ events: [Event]) -> [UInt8] {
     var request = ProtoWriter(capacity: 512 * min(events.count, 1_000))
@@ -18,6 +19,20 @@ enum Wire {
     }
     if let anonymousId = request.anonymousId, !anonymousId.isEmpty {
       message.writeString(field: 3, anonymousId)
+    }
+    return message.bytes
+  }
+
+  static func encodeHelloRequest(_ request: HelloRequest) -> [UInt8] {
+    var message = ProtoWriter()
+    message.writeString(field: 1, request.sdk)
+    message.writeString(field: 2, request.sdkVersion)
+    for (name, minor) in request.requires.sortedByUTF16Key() {
+      var entry = ProtoWriter()
+      entry.writeString(field: 1, name)
+      // An int32, as required_minors declares it, which protobuf writes as an int64 varint.
+      entry.writeInt64(field: 2, Int64(minor))
+      message.writeMessage(field: 3, entry)
     }
     return message.bytes
   }
@@ -60,6 +75,49 @@ enum Wire {
       }
     }
     return BatchCreateResponse(accepted: accepted, droppedByReason: droppedByReason, invalidEvents: invalidEvents)
+  }
+
+  /// Skips the fields it doesn't know, such as the server's version, and any a newer server adds.
+  static func decodeHelloResponse(_ bytes: [UInt8]) throws -> HelloResponse {
+    var reader = ProtoReader(bytes)
+    var packages: [ProtocolPackage] = []
+    while !reader.isAtEnd {
+      let tag = try reader.readTag()
+      switch tag {
+      case key(1, .len):
+        packages.append(try protocolPackage(reader.readMessage()))
+      default:
+        try reader.skip(wireType: tag & 7)
+      }
+    }
+    return HelloResponse(packages: packages)
+  }
+
+  private static func protocolPackage(_ message: ProtoReader) throws -> ProtocolPackage {
+    var message = message
+    var name = ""
+    var minor: Int32 = 0
+    var status: Int32 = 0
+    var sunset = ""
+    while !message.isAtEnd {
+      let tag = try message.readTag()
+      switch tag {
+      case key(1, .len):
+        name = try message.readString()
+      case key(2, .varint):
+        // An int32 on the wire, a negative one sign-extended to ten bytes. It reads as negative, below every
+        // minor this release needs, so the package holds rather than running on a nonsense answer.
+        minor = Int32(truncatingIfNeeded: try message.readVarint())
+      case key(3, .varint):
+        // An enum is an int32 on the wire, a negative one sign-extended to ten bytes.
+        status = Int32(truncatingIfNeeded: try message.readVarint())
+      case key(4, .len):
+        sunset = try message.readString()
+      default:
+        try message.skip(wireType: tag & 7)
+      }
+    }
+    return ProtocolPackage(name: name, minor: Int(minor), status: Int(status), sunset: sunset)
   }
 
   private static func invalidEvent(_ message: ProtoReader) throws -> InvalidEvent {

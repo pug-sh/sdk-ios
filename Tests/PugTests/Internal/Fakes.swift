@@ -43,6 +43,10 @@ final class RecordingLogger: Pug.Logger {
     messages("debug")
   }
 
+  var infos: [String] {
+    messages("info")
+  }
+
   var warnings: [String] {
     messages("warning")
   }
@@ -53,6 +57,10 @@ final class RecordingLogger: Pug.Logger {
 
   func debug(_ message: String) {
     record("debug", message, nil)
+  }
+
+  func info(_ message: String) {
+    record("info", message, nil)
   }
 
   func warning(_ message: String, error: (any Error)?) {
