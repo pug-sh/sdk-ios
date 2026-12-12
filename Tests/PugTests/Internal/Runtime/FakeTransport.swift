@@ -85,7 +85,11 @@ final class FakeTransport: Transport {
   }
 
   func failNextIdentify(_ code: RPCCode) {
-    state.withLock { $0.identifyAnswers.append(.failure(Self.failure(code))) }
+    failNextIdentify(with: Self.failure(code))
+  }
+
+  func failNextIdentify(with failure: TransportError) {
+    state.withLock { $0.identifyAnswers.append(.failure(failure)) }
   }
 
   func answerNextHello(_ answer: Result<HelloResponse, TransportError>) {

@@ -1339,6 +1339,144 @@ struct ClientTests {
     #expect(transport.identifies.map(\.externalId) == ["user-2", "user-3"])
   }
 
+  @Test("a restored identify goes before a newer one")
+  func restoredIdentifyGoesFirst() throws {
+    storeKeptIdentify()
+    transport.holdHello()
+    transport.hold()
+    let client = try makeClient()
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+    // Stored in the order they go out.
+    #expect(keptCalls().map(\.externalId) == ["user-1", "user-2"])
+
+    // Hello lets identify run: the restored call goes alone.
+    transport.releaseHello()
+    scheduler.runCurrent()
+    #expect(transport.identifies == [IdentifyRequest(externalId: "user-1", traits: [:], anonymousId: "anon-1")])
+
+    transport.releaseAll()
+    scheduler.runCurrent()
+
+    // user-1 linked anon-1, so user-2, made under it, goes without it.
+    #expect(transport.identifies.last == IdentifyRequest(externalId: "user-2", traits: [:], anonymousId: nil))
+    #expect(transport.identifies.count == 2)
+    #expect(storage.string(forKey: keys.externalId) == "user-2")
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("a restored identify answered unimplemented stays first")
+  func restoredIdentifyStaysFirst() throws {
+    storeKeptIdentify()
+    transport.hold()
+    let client = try makeClient()
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+    #expect(transport.identifies.map(\.externalId) == ["user-1"])
+
+    transport.failNextIdentify(.unimplemented)
+    transport.failNextHello(.unavailable)
+    transport.releaseAll()
+    scheduler.runCurrent()
+
+    // The re-ask brought no answer: the restored call stays first, and the newer one waits behind it.
+    #expect(keptCalls().map(\.externalId) == ["user-1", "user-2"])
+    #expect(logger.errors.isEmpty)
+    // Hello next settles on its failure backoff, and both go, in order.
+    scheduler.advanceTime(by: 5_000)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.map(\.externalId) == ["user-1", "user-1", "user-2"])
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("a restored identify cut off by destroy goes again next launch")
+  func restoredIdentifyCutOffByDestroy() throws {
+    storeKeptIdentify()
+    transport.hold()
+    let client = try makeClient()
+    scheduler.runCurrent()
+    #expect(transport.identifies.map(\.externalId) == ["user-1"])
+
+    client.destroy()
+    scheduler.advanceTime(by: Client.teardownTimeoutMillis)
+    scheduler.runCurrent()
+    #expect(client.teardown.isFinished)
+    #expect(keptCalls().map(\.externalId) == ["user-1"])
+
+    // The server took it, but the answer reaches the worker after dispose, which records nothing.
+    transport.releaseAll()
+    scheduler.runCurrent()
+    #expect(keptCalls().map(\.externalId) == ["user-1"])
+    #expect(storage.string(forKey: keys.externalId) == nil)
+
+    // The next launch sends it again, which the server takes as the same link.
+    _ = try makeClient(after: client.teardown)
+    scheduler.runCurrent()
+
+    #expect(transport.identifies.map(\.externalId) == ["user-1", "user-1"])
+    #expect(storage.string(forKey: keys.externalId) == "user-1")
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
+  @Test("destroy while the restored identify is in flight sends nothing more")
+  func destroyWhileRestoredInFlight() throws {
+    storeKeptIdentify()
+    transport.hold()
+    let client = try makeClient()
+    scheduler.runCurrent()
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+
+    client.destroy()
+    scheduler.advanceTime(by: Client.teardownTimeoutMillis - 1)
+    #expect(!client.teardown.isFinished)
+    transport.releaseAll()
+    scheduler.runCurrent()
+
+    // user-1 landed before the deadline; user-2 waits for the next launch.
+    #expect(client.teardown.isFinished)
+    #expect(transport.identifies.map(\.externalId) == ["user-1"])
+    #expect(storage.string(forKey: keys.externalId) == "user-1")
+    #expect(keptCalls().map(\.externalId) == ["user-2"])
+    #expect(logger.debugs.contains("Keeping identify() for the next Pug.initialize()"))
+  }
+
+  @Test("a restored identify that destroy cancels stays stored when URLSession reports the cancel")
+  func restoredIdentifyCancelledByDestroy() throws {
+    storeKeptIdentify()
+    transport.hold()
+    let client = try makeClient()
+    scheduler.runCurrent()
+    client.identify("user-2", traits: nil)
+    scheduler.runCurrent()
+
+    client.destroy()
+    scheduler.advanceTime(by: Client.teardownTimeoutMillis)
+    scheduler.runCurrent()
+    #expect(client.teardown.isFinished)
+    #expect(transport.cancels == 1)
+    // URLSession still completes the task dispose cancelled, and the failure reaches the worker after dispose.
+    transport.failNextIdentify(with: TransportError(.unavailable, "network request failed (NSURLErrorDomain -999)"))
+    transport.releaseAll()
+    scheduler.runCurrent()
+
+    #expect(logger.errors.isEmpty)
+    #expect(transport.identifies.map(\.externalId) == ["user-1"])
+    #expect(keptCalls().map(\.externalId) == ["user-1", "user-2"])
+
+    // The next launch sends both, in order: user-1 links anon-1, so user-2 goes without it.
+    _ = try makeClient(after: client.teardown)
+    scheduler.runCurrent()
+
+    #expect(
+      Array(transport.identifies.dropFirst()) == [
+        IdentifyRequest(externalId: "user-1", traits: [:], anonymousId: "anon-1"),
+        IdentifyRequest(externalId: "user-2", traits: [:], anonymousId: nil),
+      ])
+    #expect(storage.string(forKey: keys.keptIdentify) == nil)
+  }
+
   @Test("destroy during the re-ask of an identify answered unimplemented does not wait for it")
   func destroyDuringIdentifyReask() throws {
     let client = try makeClient()

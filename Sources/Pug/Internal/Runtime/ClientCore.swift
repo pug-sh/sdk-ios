@@ -16,14 +16,19 @@ final class ClientCore: @unchecked Sendable {
   private let dispatcher: EventDispatcher
   private let consent: TrackingConsentController
   private var isDisposed = false
+  // From tearDown(then:) on: a restored identify() that settles sends nothing after it.
+  private var isClosing = false
   private var identifyCalls = 0
   private var linkedIdentifyCall = 0
   // Counts the identify calls sent and not yet settled, an answer and the re-ask it may start included.
   private var identifiesInFlight = 0
   private var identifiesSettled: [() -> Void] = []
-  // The latest identify() while the server can't take it yet, sent once it can. Not in flight: nothing waits for it.
-  // Stored as it changes, so that destroy and a killed process leave it for the next launch.
+  // The latest identify() while the server can't take it yet, sent once it can, and a call restored from an earlier
+  // launch, which goes before it. Their stored copy survives destroy and a killed process: the latest leaves it when
+  // sent, and the restored call only once it settles.
   private var keptIdentify: PendingIdentify?
+  private var restoredIdentify: PendingIdentify?
+  private var isRestoredSending = false
   private let keptStore: KeptIdentifyStore
   // The app as the worker sees it: whether it is on screen, and whether this visit's app_open was captured, which
   // app_close must follow.
@@ -222,24 +227,24 @@ final class ClientCore: @unchecked Sendable {
       logger.debug("dryRun: identify() was not sent")
       return
     }
-    let anonymousId = identity.anonymousId
-    // Only the first identify links the anonymous history to the user.
-    let request = IdentifyRequest(
+    identifyCalls &+= 1
+    let identify = PendingIdentify(
       externalId: externalId,
       traits: traits,
-      anonymousId: identity.externalId == nil ? anonymousId : nil
+      anonymousId: identity.anonymousId,
+      call: identifyCalls,
+      restored: false
     )
-    identifyCalls &+= 1
-    let identify = PendingIdentify(request: request, anonymousId: anonymousId, call: identifyCalls)
-    // The latest call stands: it replaces a kept one, and is kept itself while identify holds.
-    if hello.allows(Packages.profiles) {
-      if keptIdentify != nil {
-        keep(nil)
-      }
-      send(identify)
-    } else {
+    // The latest call stands: it replaces a kept one, and is kept itself while identify holds or a restored call goes
+    // first.
+    guard hello.allows(Packages.profiles), restoredIdentify == nil else {
       keep(identify)
+      return
     }
+    if keptIdentify != nil {
+      keep(nil)
+    }
+    send(identify)
   }
 
   func reset(at now: Int64) {
@@ -354,6 +359,7 @@ final class ClientCore: @unchecked Sendable {
   /// storage and runs `finished`. What stays undelivered stays stored.
   func tearDown(then finished: @escaping @Sendable () -> Void) {
     assert(scheduler.isOnWorker)
+    isClosing = true
     dispatcher.close()
     let deadline = scheduler.runAfter(milliseconds: Client.teardownTimeoutMillis) { [self] in
       logger.warning("Pug.destroy() stopped waiting for the network after \(Client.teardownTimeoutMillis) ms")
@@ -385,7 +391,7 @@ final class ClientCore: @unchecked Sendable {
     if undelivered > 0 {
       logger.debug("Keeping \(eventCount(undelivered)) for the next Pug.initialize()")
     }
-    if keptIdentify != nil {
+    if restoredIdentify != nil || keptIdentify != nil {
       logger.debug("Keeping identify() for the next Pug.initialize()")
     }
     logger.debug("Pug was destroyed")
@@ -394,12 +400,30 @@ final class ClientCore: @unchecked Sendable {
 
   private func send(_ identify: PendingIdentify) {
     identifiesInFlight += 1
-    transport.identify(identify.request) { [self] result in
+    transport.identify(requestFor(identify)) { [self] result in
       scheduler.run { [self] in identified(identify, result) }
     }
   }
 
+  // Only the first identify() links the anonymous history to the user, so a call made under the current anonymous id
+  // leaves it out once one has linked it. Decided as the call is sent, since a kept or restored call can wait behind
+  // the call that links it.
+  private func requestFor(_ identify: PendingIdentify) -> IdentifyRequest {
+    let isLinked = identity.isCurrentAnonymousId(identify.anonymousId) && identity.externalId != nil
+    return IdentifyRequest(
+      externalId: identify.externalId,
+      traits: identify.traits,
+      anonymousId: isLinked ? nil : identify.anonymousId
+    )
+  }
+
   private func identified(_ identify: PendingIdentify, _ result: Result<Void, TransportError>) {
+    // An answer after dispose, for a call it cancelled or not, changes nothing: what waits stays as dispose stored it,
+    // for the next launch.
+    guard !isDisposed else {
+      identifySettled()
+      return
+    }
     switch result {
     // Answered unimplemented, the server may have changed under the app: Hello is asked again before anything is
     // dropped.
@@ -407,35 +431,41 @@ final class ClientCore: @unchecked Sendable {
       hello.recheck { [self] fresh in
         if !keptAfterUnimplemented(identify, fresh: fresh) {
           logger.error("identify() failed (\(failure))", error: failure.underlying)
+          settled(identify)
         }
         identifySettled()
       }
       return
     case .failure(let failure):
       logger.error("identify() failed (\(failure))", error: failure.underlying)
-    case .success where isDisposed:
-      break
     // A reset() or an opt-out during the request: linking now would bring back the identity the host just cleared.
     case .success where !identity.isCurrentAnonymousId(identify.anonymousId):
       logger.debug("identify() finished after the identity was reset; it was not applied")
     case .success where identify.call < linkedIdentifyCall:
       logger.debug("identify() finished after a later identify(); the later one stands")
     case .success:
-      identity.link(identify.request.externalId)
+      identity.link(identify.externalId)
       linkedIdentifyCall = identify.call
       logger.debug("identify() succeeded")
     }
+    settled(identify)
     identifySettled()
   }
 
   // Returns false when a fresh answer lets identify run, so the call failed. Otherwise the call is kept: identify now
   // holds, or the re-ask brought no answer, which leaves only the one the unimplemented contradicted. A reset(), an
-  // opt-out or a later identify() meanwhile settles it instead.
+  // opt-out or, for a call this launch made, a later identify() meanwhile settles it instead.
   private func keptAfterUnimplemented(_ identify: PendingIdentify, fresh: Bool) -> Bool {
     if fresh, hello.allows(Packages.profiles) {
       return false
     }
-    if !identity.isCurrentAnonymousId(identify.anonymousId) {
+    if identify.restored {
+      // A restored call stays first, and stored, for the next answer that lets identify run, unless a reset() or an
+      // opt-out dropped it meanwhile.
+      if restoredIdentify?.call == identify.call {
+        isRestoredSending = false
+      }
+    } else if !identity.isCurrentAnonymousId(identify.anonymousId) {
       logger.debug("identify() finished after the identity was reset; it was not applied")
     } else if identify.call != identifyCalls {
       logger.debug("identify() finished after a later identify(); the later one stands")
@@ -457,39 +487,77 @@ final class ClientCore: @unchecked Sendable {
   }
 
   // Hello settled, answered or not: queued events go if they may, a parked batch with them, and so does a kept
-  // identify.
+  // identify, a restored one first.
   private func helloChanged() {
     dispatcher.gateChanged()
-    guard let kept = keptIdentify, hello.allows(Packages.profiles) else { return }
-    keep(nil)
-    send(kept)
+    sendWaiting()
+  }
+
+  // Sends the identify() that waits, once identify may run: a restored call, then the latest once the restored one
+  // settles. Nothing new goes once teardown has begun.
+  private func sendWaiting() {
+    guard !isClosing, !isRestoredSending, let next = restoredIdentify ?? keptIdentify else { return }
+    guard hello.allows(Packages.profiles) else { return }
+    if next.restored {
+      isRestoredSending = true
+    } else {
+      keep(nil)
+    }
+    send(next)
+  }
+
+  // A restored call that settled, sent or failed, leaves the store, and the latest call may follow it. Matched by its
+  // call number, which no longer matches once a reset() or an opt-out dropped it.
+  private func settled(_ identify: PendingIdentify) {
+    guard restoredIdentify?.call == identify.call else { return }
+    restoredIdentify = nil
+    isRestoredSending = false
+    saveKept()
+    sendWaiting()
   }
 
   // The kept identify() changed, and so does the copy the next launch restores.
   private func keep(_ identify: PendingIdentify?) {
     keptIdentify = identify
-    keptStore.save(identify.map { [$0.stored] } ?? [])
+    saveKept()
   }
 
-  // The call an earlier launch kept, once consent's start-up purge has run, waits for the server as this launch's. A
-  // dryRun launch neither restores it nor removes it.
+  // In the order the calls go: a restored one, then the latest.
+  private func saveKept() {
+    keptStore.save([restoredIdentify, keptIdentify].compactMap { $0?.stored })
+  }
+
+  // The calls an earlier launch kept, once consent's start-up purge has run, take this launch's first call numbers: the
+  // first goes before any other, and a second waits behind it as the latest. A dryRun launch neither restores them nor
+  // removes them.
   private func restoreKeptIdentify() {
-    guard !configuration.dryRun, let stored = keptStore.load().first else { return }
+    guard !configuration.dryRun else { return }
+    let calls = keptStore.load()
+    guard let first = calls.first else { return }
+    restoredIdentify = nextCall(first, restored: true)
+    keptIdentify = calls.dropFirst().first.map { nextCall($0, restored: false) }
+    logger.debug("identify() from an earlier launch waits for the server")
+  }
+
+  // A stored call, numbered as this launch's next.
+  private func nextCall(_ stored: StoredIdentify, restored: Bool) -> PendingIdentify {
     identifyCalls &+= 1
-    let request = IdentifyRequest(
+    return PendingIdentify(
       externalId: stored.externalId,
       traits: stored.traits,
-      anonymousId: identity.externalId == nil ? stored.anonymousId : nil
+      anonymousId: stored.anonymousId,
+      call: identifyCalls,
+      restored: restored
     )
-    keptIdentify = PendingIdentify(request: request, anonymousId: stored.anonymousId, call: identifyCalls)
-    logger.debug("identify() from an earlier launch waits for the server")
   }
 
   // Storage may hold a call that memory doesn't, in a dryRun launch or at the start-up purge before the restore, so the
   // stored copy goes either way.
   private func dropKeptIdentify(_ reason: String) {
     keptStore.save([])
-    guard keptIdentify != nil else { return }
+    guard restoredIdentify != nil || keptIdentify != nil else { return }
+    restoredIdentify = nil
+    isRestoredSending = false
     keptIdentify = nil
     logger.debug("identify() was dropped: \(reason) while it waited for the server")
   }
@@ -543,15 +611,18 @@ final class ClientCore: @unchecked Sendable {
   }
 }
 
-/// One identify() call: what it sends, the anonymous id it was made under, and its place among the calls.
+/// One identify() call: what it sends, the anonymous id it was made under, its place among the calls, and whether an
+/// earlier launch made it.
 private struct PendingIdentify: Sendable {
-  let request: IdentifyRequest
+  let externalId: String
+  let traits: [String: JSONValue]
   let anonymousId: String
   let call: Int
+  let restored: Bool
 
   // As the next launch restores it.
   var stored: StoredIdentify {
-    StoredIdentify(externalId: request.externalId, traits: request.traits, anonymousId: anonymousId)
+    StoredIdentify(externalId: externalId, traits: traits, anonymousId: anonymousId)
   }
 }
 
