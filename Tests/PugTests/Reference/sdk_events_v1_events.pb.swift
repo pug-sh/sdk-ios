@@ -180,6 +180,7 @@ struct Sdk_Events_V1_Event: Sendable {
   /// Clears the value of `eventID`. Subsequent reads from it will return its default value.
   mutating func clearEventID() {self._eventID = nil}
 
+  /// Every pug SDK sets $lib and $sdkVersion here; see docs/architecture/ingestion.md.
   var autoProperties: Dictionary<String,Common_V1_PropertyValue> = [:]
 
   var customProperties: Dictionary<String,Common_V1_PropertyValue> = [:]

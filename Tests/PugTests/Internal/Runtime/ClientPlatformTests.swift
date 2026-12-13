@@ -55,6 +55,26 @@ final class ClientPlatformTests {
     #expect(auto["$url"] == nil)
   }
 
+  @Test("events the SDK tracks itself name the SDK and its version, as tracked ones do")
+  func sdkProperties() throws {
+    let platform = FakePlatform(appVersion: "1.0")
+    let client = try makeClient(platform) { $0.batchMaxSize = 1 }
+
+    platform.foreground()
+    platform.showScreen("Shop.HomeViewController")
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+    platform.background()
+    scheduler.runCurrent()
+
+    let events = transport.batches.flatMap { $0 }
+    #expect(Set(events.map(\.kind)) == ["app_install", "app_open", "screen_view", "a", "app_close"])
+    for event in events {
+      #expect(event.autoProperties["$lib"] == .string("sdk-ios"), "\(event.kind)")
+      #expect(event.autoProperties["$sdkVersion"] == .string(sdkVersion), "\(event.kind)")
+    }
+  }
+
   @Test("each visit to the foreground opens with app_open and closes with app_close")
   func openAndClose() throws {
     let platform = FakePlatform()

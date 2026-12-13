@@ -114,6 +114,27 @@ struct FacadeTests {
     #expect(event.customProperties == ["productId": .string("p1"), "price": .double(10)])
   }
 
+  @Test("every call names the SDK and its version, whatever the app passes for them")
+  func sdkProperties() throws {
+    try facade.initialize(projectId: Self.project, options: options())
+    let track = Pug.TrackNamespace(facade: facade)
+    let spoofed: [String: Any] = ["$lib": "app", "$sdkVersion": "9.9.9"]
+
+    facade.track("kind", properties: spoofed, options: nil)
+    track.signout(extras: spoofed)
+    track.addToCart(productId: "p1", extras: spoofed)
+    facade.flush()
+    scheduler.runCurrent()
+
+    let sent = try transport.batches.single()
+    #expect(sent.map(\.kind) == ["kind", "signout", "add_to_cart"])
+    for event in sent {
+      #expect(event.autoProperties["$lib"] == .string("sdk-ios"), "\(event.kind)")
+      #expect(event.autoProperties["$sdkVersion"] == .string(sdkVersion), "\(event.kind)")
+      #expect(!event.customProperties.keys.contains { $0.hasUTF8Prefix("$") }, "\(event.kind)")
+    }
+  }
+
   @Test("the consent getters answer through the running client")
   func consentGetters() throws {
     try facade.initialize(projectId: Self.project, options: options { $0.defaultTrackingConsent = .denied })

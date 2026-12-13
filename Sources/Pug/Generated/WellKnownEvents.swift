@@ -14,6 +14,7 @@ enum WellKnownEvents {
       FieldSchema("category", .string),
       FieldSchema("brand", .string),
       FieldSchema("sku", .string),
+      FieldSchema("productName", .string),
     ]
   )
   static let apiKeyCreated = EventSchema(
@@ -229,6 +230,7 @@ enum WellKnownEvents {
       FieldSchema("conversationType", .string),
       FieldSchema("reason", .string),
       FieldSchema("threadId", .string),
+      FieldSchema("messageType", .string),
     ]
   )
   static let chatMessageEdited = EventSchema(
@@ -239,6 +241,8 @@ enum WellKnownEvents {
       FieldSchema("messageId", .string),
       FieldSchema("conversationType", .string),
       FieldSchema("threadId", .string),
+      FieldSchema("messageType", .string),
+      FieldSchema("characterCount", .int),
     ]
   )
   static let chatMessageFailed = EventSchema(
@@ -250,6 +254,7 @@ enum WellKnownEvents {
       FieldSchema("conversationType", .string),
       FieldSchema("reason", .string, required: true),
       FieldSchema("threadId", .string),
+      FieldSchema("messageType", .string),
     ]
   )
   static let chatMessagePinned = EventSchema(
@@ -260,6 +265,7 @@ enum WellKnownEvents {
       FieldSchema("messageId", .string),
       FieldSchema("conversationType", .string),
       FieldSchema("threadId", .string),
+      FieldSchema("messageType", .string),
     ]
   )
   static let chatMessageRead = EventSchema(
@@ -270,6 +276,7 @@ enum WellKnownEvents {
       FieldSchema("messageId", .string),
       FieldSchema("conversationType", .string),
       FieldSchema("threadId", .string),
+      FieldSchema("messageType", .string),
     ]
   )
   static let chatMessageReceived = EventSchema(
@@ -308,6 +315,7 @@ enum WellKnownEvents {
       FieldSchema("messageId", .string),
       FieldSchema("conversationType", .string),
       FieldSchema("threadId", .string),
+      FieldSchema("messageType", .string),
     ]
   )
   static let chatReactionAdded = EventSchema(
@@ -390,6 +398,8 @@ enum WellKnownEvents {
       FieldSchema("couponCode", .string),
       FieldSchema("cartId", .string),
       FieldSchema("reason", .string),
+      FieldSchema("discountAmount", .double),
+      FieldSchema("currency", .string),
     ]
   )
   static let emailVerified = EventSchema(kind: Pug.Events.emailVerified, method: "emailVerified")
@@ -523,6 +533,8 @@ enum WellKnownEvents {
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
       FieldSchema("reason", .string),
+      FieldSchema("planId", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let invoicePaid = EventSchema(
@@ -533,6 +545,8 @@ enum WellKnownEvents {
       FieldSchema("subscriptionId", .string),
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
+      FieldSchema("planId", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let mfaDisabled = EventSchema(
@@ -593,6 +607,8 @@ enum WellKnownEvents {
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
       FieldSchema("reason", .string),
+      FieldSchema("planId", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let paymentMethodAdded = EventSchema(
@@ -614,6 +630,8 @@ enum WellKnownEvents {
       FieldSchema("subscriptionId", .string),
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
+      FieldSchema("planId", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let productListViewed = EventSchema(
@@ -651,6 +669,8 @@ enum WellKnownEvents {
       FieldSchema("category", .string),
       FieldSchema("brand", .string),
       FieldSchema("sku", .string),
+      FieldSchema("productName", .string),
+      FieldSchema("paymentMethod", .string),
     ]
   )
   static let recommendationClicked = EventSchema(
@@ -696,6 +716,7 @@ enum WellKnownEvents {
       FieldSchema("category", .string),
       FieldSchema("brand", .string),
       FieldSchema("sku", .string),
+      FieldSchema("productName", .string),
     ]
   )
   private static let screenView = EventSchema(
@@ -722,10 +743,14 @@ enum WellKnownEvents {
       FieldSchema("index", .int),
     ]
   )
-  static let share = EventSchema(kind: Pug.Events.share, method: "share")
-  static let signin = EventSchema(kind: Pug.Events.signin, method: "signin")
+  static let share = EventSchema(
+    kind: Pug.Events.share,
+    method: "share",
+    fields: [FieldSchema("contentType", .string), FieldSchema("method", .string), FieldSchema("itemId", .string)]
+  )
+  static let signin = EventSchema(kind: Pug.Events.signin, method: "signin", fields: [FieldSchema("method", .string)])
   static let signout = EventSchema(kind: Pug.Events.signout, method: "signout")
-  static let signup = EventSchema(kind: Pug.Events.signup, method: "signup")
+  static let signup = EventSchema(kind: Pug.Events.signup, method: "signup", fields: [FieldSchema("method", .string)])
   static let sortChanged = EventSchema(
     kind: Pug.Events.sortChanged,
     method: "sortChanged",
@@ -738,6 +763,7 @@ enum WellKnownEvents {
       FieldSchema("subscriptionId", .string, required: true),
       FieldSchema("planId", .string),
       FieldSchema("reason", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let subscriptionChanged = EventSchema(
@@ -747,6 +773,8 @@ enum WellKnownEvents {
       FieldSchema("subscriptionId", .string, required: true),
       FieldSchema("previousPlanId", .string),
       FieldSchema("newPlanId", .string),
+      FieldSchema("previousPlanName", .string),
+      FieldSchema("newPlanName", .string),
     ]
   )
   static let subscriptionPaused = EventSchema(
@@ -756,6 +784,7 @@ enum WellKnownEvents {
       FieldSchema("subscriptionId", .string, required: true),
       FieldSchema("planId", .string),
       FieldSchema("reason", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let subscriptionRenewed = EventSchema(
@@ -766,6 +795,7 @@ enum WellKnownEvents {
       FieldSchema("planId", .string),
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let subscriptionResumed = EventSchema(
@@ -775,6 +805,7 @@ enum WellKnownEvents {
       FieldSchema("subscriptionId", .string, required: true),
       FieldSchema("planId", .string),
       FieldSchema("reason", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let subscriptionStarted = EventSchema(
@@ -785,6 +816,7 @@ enum WellKnownEvents {
       FieldSchema("planId", .string),
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let subscriptionTrialWillEnd = EventSchema(
@@ -794,6 +826,7 @@ enum WellKnownEvents {
       FieldSchema("subscriptionId", .string, required: true),
       FieldSchema("planId", .string),
       FieldSchema("trialId", .string),
+      FieldSchema("planName", .string),
     ]
   )
   static let supportChatStarted = EventSchema(
@@ -828,12 +861,19 @@ enum WellKnownEvents {
   static let trialConverted = EventSchema(
     kind: Pug.Events.trialConverted,
     method: "trialConverted",
-    fields: [FieldSchema("trialId", .string), FieldSchema("subscriptionId", .string), FieldSchema("planId", .string)]
+    fields: [
+      FieldSchema("trialId", .string),
+      FieldSchema("subscriptionId", .string),
+      FieldSchema("planId", .string),
+      FieldSchema("amount", .double),
+      FieldSchema("currency", .string),
+      FieldSchema("planName", .string),
+    ]
   )
   static let trialStarted = EventSchema(
     kind: Pug.Events.trialStarted,
     method: "trialStarted",
-    fields: [FieldSchema("trialId", .string), FieldSchema("planId", .string)]
+    fields: [FieldSchema("trialId", .string), FieldSchema("planId", .string), FieldSchema("planName", .string)]
   )
   static let videoCompleted = EventSchema(
     kind: Pug.Events.videoCompleted,
@@ -872,12 +912,23 @@ enum WellKnownEvents {
       FieldSchema("wishlistId", .string),
       FieldSchema("price", .double),
       FieldSchema("currency", .string),
+      FieldSchema("category", .string),
+      FieldSchema("brand", .string),
+      FieldSchema("productName", .string),
     ]
   )
   static let wishlistRemoved = EventSchema(
     kind: Pug.Events.wishlistRemoved,
     method: "wishlistRemoved",
-    fields: [FieldSchema("productId", .string, required: true), FieldSchema("wishlistId", .string)]
+    fields: [
+      FieldSchema("productId", .string, required: true),
+      FieldSchema("wishlistId", .string),
+      FieldSchema("price", .double),
+      FieldSchema("currency", .string),
+      FieldSchema("category", .string),
+      FieldSchema("brand", .string),
+      FieldSchema("productName", .string),
+    ]
   )
   static let workspaceCreated = EventSchema(
     kind: Pug.Events.workspaceCreated,
