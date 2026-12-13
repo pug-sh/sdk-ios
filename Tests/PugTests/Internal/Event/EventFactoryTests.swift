@@ -87,7 +87,9 @@ struct EventFactoryTests {
     let event = factory.create(
       kind: "add_to_cart",
       customProperties: ["productId": .string("p1"), "price": .double(9.99)],
-      autoProperties: ["$os": "iOS", "$platform": "spoofed", "$projectId": "other"],
+      autoProperties: [
+        "$os": "iOS", "$lib": "other", "$platform": "spoofed", "$projectId": "other", "$sdkVersion": "0.0.1",
+      ],
       distinctId: "anon-1",
       sessionId: "00000000-0000-7000-8000-0000000000aa",
       occurTimeMillis: 1_760_000_000_000
@@ -101,6 +103,7 @@ struct EventFactoryTests {
       occurTimeMillis: 1_760_000_000_000,
       autoProperties: [
         "$os": .string("iOS"),
+        "$lib": .string("sdk-ios"),
         "$platform": .string("ios"),
         "$projectId": .string("proj_1"),
         "$sdkVersion": .string(sdkVersion),

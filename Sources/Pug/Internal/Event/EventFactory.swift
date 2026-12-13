@@ -18,6 +18,8 @@ extension String {
 
 struct EventFactory: Sendable {
   static let platform = "ios"
+  // `$lib`: pug knows each SDK by its repository's name, not by the product, `Pug`, or the User-Agent's `pug-ios`.
+  private static let sdkName = "sdk-ios"
   // A crawler collector's kind: the server requires the crawler's request on it and no identity, so it drops every
   // SDK event of this kind.
   private static let crawlerRequest = "crawler_request"
@@ -59,8 +61,8 @@ struct EventFactory: Sendable {
   }
 
   /// Builds the event for an accepted `kind` from `customProperties` the caller mapped, or returns nil
-  /// when it would not fit in a request. `$projectId`, `$sdkVersion` and `$platform` always come from
-  /// the SDK.
+  /// when it would not fit in a request. `$projectId`, `$lib`, `$sdkVersion` and `$platform` always
+  /// come from the SDK.
   func create(
     kind: String,
     customProperties: [String: PropertyValue],
@@ -71,6 +73,7 @@ struct EventFactory: Sendable {
   ) -> Event? {
     var auto = properties.mapAuto(kind: kind, autoProperties)
     auto["$projectId"] = .string(projectId)
+    auto["$lib"] = .string(Self.sdkName)
     auto["$sdkVersion"] = .string(sdkVersion)
     auto["$platform"] = .string(Self.platform)
     let event = Event(
