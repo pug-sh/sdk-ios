@@ -58,6 +58,10 @@ extension Pug {
     /// Keeps Pug's state instead of files on the device. `MemoryStorage` keeps nothing.
     public var storage: (any Storage)?
 
+    /// For a pug SDK built on this one, such as sdk-react-native: every event names it, sending its name as `$lib`
+    /// and its version as `$sdkVersion` in place of this SDK's, as pug requires of an SDK built on another.
+    @_spi(Wrapper) public var wrapper: (name: String, version: String)?
+
     public init(apiKey: String) {
       self.apiKey = apiKey
     }

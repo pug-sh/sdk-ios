@@ -315,7 +315,7 @@ Every event carries these alongside its own properties:
 | Property | Value |
 | -------- | ----- |
 | `$projectId` | The project id passed to `Pug.initialize`. |
-| `$lib`, `$sdkVersion` | `sdk-ios`, and this SDK's version. |
+| `$lib`, `$sdkVersion` | `sdk-ios`, and this SDK's version. A pug SDK built on this one, such as the React Native SDK, sends its own name and version instead. |
 | `$platform` | `ios` |
 | `$os`, `$osVersion` | `iOS`, on an iPad too, and the version, such as `26.1`. |
 | `$device`, `$deviceModel` | The model's identifier, such as `iPhone17,1`: the simulated model's on a simulator, the Mac's (`Mac14,2`) for an app running on a Mac. The server names iPhones, iPads and iPods in `$device`, such as `iPhone 16 Pro`, and keeps the identifier in `$deviceModel`. A model newer than the server's release keeps its identifier in both. |

@@ -1,7 +1,6 @@
 import Foundation
+@_spi(Wrapper) @testable import Pug
 import Testing
-
-@testable import Pug
 
 /// The client with a device under it: auto-properties, the app's lifecycle, screens, installs and files.
 final class ClientPlatformTests {
@@ -57,8 +56,22 @@ final class ClientPlatformTests {
 
   @Test("events the SDK tracks itself name the SDK and its version, as tracked ones do")
   func sdkProperties() throws {
+    try expectEveryEventNames(lib: "sdk-ios", version: sdkVersion)
+  }
+
+  @Test("events the SDK tracks itself name the SDK built on this one instead, as tracked ones do")
+  func wrapperProperties() throws {
+    try expectEveryEventNames(lib: "sdk-react-native", version: "1.2.3") { $0.wrapper = ("sdk-react-native", "1.2.3") }
+  }
+
+  private func expectEveryEventNames(
+    lib: String, version: String, _ configure: (inout Pug.Options) -> Void = { _ in }
+  ) throws {
     let platform = FakePlatform(appVersion: "1.0")
-    let client = try makeClient(platform) { $0.batchMaxSize = 1 }
+    let client = try makeClient(platform) {
+      $0.batchMaxSize = 1
+      configure(&$0)
+    }
 
     platform.foreground()
     platform.showScreen("Shop.HomeViewController")
@@ -70,8 +83,8 @@ final class ClientPlatformTests {
     let events = transport.batches.flatMap { $0 }
     #expect(Set(events.map(\.kind)) == ["app_install", "app_open", "screen_view", "a", "app_close"])
     for event in events {
-      #expect(event.autoProperties["$lib"] == .string("sdk-ios"), "\(event.kind)")
-      #expect(event.autoProperties["$sdkVersion"] == .string(sdkVersion), "\(event.kind)")
+      #expect(event.autoProperties["$lib"] == .string(lib), "\(event.kind)")
+      #expect(event.autoProperties["$sdkVersion"] == .string(version), "\(event.kind)")
     }
   }
 

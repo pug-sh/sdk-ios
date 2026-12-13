@@ -62,7 +62,8 @@ final class Client: Sendable {
     self.random = random
     propertyMapper = PropertyMapper(logger: logger)
     traitsMapper = TraitsMapper(logger: logger)
-    factory = EventFactory(projectId: configuration.projectId, logger: logger, properties: propertyMapper, ids: ids)
+    factory = EventFactory(
+      projectId: configuration.projectId, sdk: configuration.sdk, logger: logger, properties: propertyMapper, ids: ids)
     // Events beyond what the queue holds would only push out older ones once start-up runs them.
     ops = OpQueue(scheduler: scheduler, maxDroppable: configuration.batchMaxQueueSize)
   }

@@ -8,6 +8,7 @@ struct EventFactoryTests {
   private var factory: EventFactory {
     EventFactory(
       projectId: "proj_1",
+      sdk: (sdkName, sdkVersion),
       logger: logger.safe(),
       properties: PropertyMapper(logger: logger.safe()),
       ids: ids

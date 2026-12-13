@@ -21,6 +21,8 @@ struct Configuration: Sendable {
   let autoScreenViews: Bool
   let autoInstallEvents: Bool
   let storage: (any Pug.Storage)?
+  /// `$lib` and `$sdkVersion`: this SDK's, or those of the SDK built on it (`Pug.Options.wrapper`).
+  let sdk: (name: String, version: String)
   /// What was out of range and replaced, for `initialize` to log once this configuration is in use.
   let warnings: [String]
 
@@ -53,6 +55,7 @@ struct Configuration: Sendable {
     autoScreenViews = options.autoScreenViews
     autoInstallEvents = options.autoInstallEvents
     storage = options.storage
+    sdk = options.wrapper ?? (name: sdkName, version: sdkVersion)
     self.warnings = warnings
   }
 
