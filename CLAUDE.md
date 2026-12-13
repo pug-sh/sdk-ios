@@ -77,9 +77,11 @@ review the diff. `make check-proto-pin` proves `proto/` matches the pin.
 
 ## Layout
 
-- `Sources/Pug/`: the SDK, module `Pug`, Swift 6 language mode. `Version.swift` holds `sdkVersion`
-  (sent as `$sdkVersion` and in the User-Agent), which `make verify-version` checks the README's
-  install line against. The rest ports `sh.pug.android` file by file.
+- `Sources/Pug/`: the SDK, module `Pug`, Swift 6 language mode. `Version.swift` holds `sdkName` and
+  `sdkVersion`: every event sends them as `$lib` and `$sdkVersion`, unless an SDK built on this one
+  names itself in `Pug.Options.wrapper`, and the User-Agent always sends `sdkVersion`, which
+  `make verify-version` checks the README's install line against. The rest ports `sh.pug.android`
+  file by file.
 - `Sources/Pug/Internal/Runtime/`: `Facade` is the state behind `Pug`: the running `Client`, and
   the last one's `Teardown`, which the next client waits for before it touches storage. A `Client`
   maps each call on the caller's thread and submits an op to its `OpQueue`, which runs ops in call
@@ -117,7 +119,9 @@ review the diff. `make check-proto-pin` proves `proto/` matches the pin.
 - `api/Pug.api`: the public API, as `Tools/api-dump` renders the symbol graph of the module `build`
   compiled; `api-check` fails while it is out of date. Written by CI's Swift 6.2, since compilers
   print some declarations differently. Symbol graphs leave `@Sendable` out of closure types, so the
-  file does not show it, and Linux has no SwiftUI, so it lacks `pugScreen(_:)`.
+  file does not show it, and Linux has no SwiftUI, so it lacks `pugScreen(_:)`. It leaves SPI out
+  too: `api-check` does not cover `Pug.Options.wrapper` and its `Wrapper` type (`@_spi(Wrapper)`),
+  which sdk-react-native's bridge uses, so a change to them needs one there as well.
 - `Examples/PugSample/`: the sample app, a reference for the developers who integrate the SDK, so
   it stays small: a UIKit app with a SwiftUI screen, using each API once. The extensive device
   checks belong to a test app of its own outside this repo, as `../sdk-android-testapp` is for

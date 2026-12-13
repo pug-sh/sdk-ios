@@ -1,6 +1,7 @@
 import Foundation
-@_spi(Wrapper) @testable import Pug
 import Testing
+
+@testable @_spi(Wrapper) import Pug
 
 struct FacadeTests {
   private static let project = "proj_1"
@@ -122,7 +123,8 @@ struct FacadeTests {
 
   @Test("every call names the SDK built on this one instead, whatever the app passes for them")
   func wrapperProperties() throws {
-    try facade.initialize(projectId: Self.project, options: options { $0.wrapper = ("sdk-react-native", "1.2.3") })
+    try facade.initialize(
+      projectId: Self.project, options: options { $0.wrapper = .init(name: "sdk-react-native", version: "1.2.3") })
 
     try expectEveryCallNames(lib: "sdk-react-native", version: "1.2.3")
   }

@@ -1,6 +1,7 @@
 import Foundation
-@_spi(Wrapper) @testable import Pug
 import Testing
+
+@testable @_spi(Wrapper) import Pug
 
 struct ConfigurationTests {
   private static let project = "proj_1"
@@ -50,7 +51,7 @@ struct ConfigurationTests {
     options.autoInstallEvents = false
     options.logger = logger
     options.storage = storage
-    options.wrapper = ("sdk-react-native", "1.2.3")
+    options.wrapper = .init(name: "sdk-react-native", version: "1.2.3")
 
     let configuration = try Configuration(projectId: Self.project, options: options)
     configuration.logger.debug("through the host's logger")

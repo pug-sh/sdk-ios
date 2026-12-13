@@ -1,6 +1,7 @@
 import Foundation
-@_spi(Wrapper) @testable import Pug
 import Testing
+
+@testable @_spi(Wrapper) import Pug
 
 /// The client with a device under it: auto-properties, the app's lifecycle, screens, installs and files.
 final class ClientPlatformTests {
@@ -61,7 +62,9 @@ final class ClientPlatformTests {
 
   @Test("events the SDK tracks itself name the SDK built on this one instead, as tracked ones do")
   func wrapperProperties() throws {
-    try expectEveryEventNames(lib: "sdk-react-native", version: "1.2.3") { $0.wrapper = ("sdk-react-native", "1.2.3") }
+    try expectEveryEventNames(lib: "sdk-react-native", version: "1.2.3") {
+      $0.wrapper = .init(name: "sdk-react-native", version: "1.2.3")
+    }
   }
 
   private func expectEveryEventNames(

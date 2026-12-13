@@ -55,7 +55,7 @@ struct Configuration: Sendable {
     autoScreenViews = options.autoScreenViews
     autoInstallEvents = options.autoInstallEvents
     storage = options.storage
-    sdk = options.wrapper ?? (name: sdkName, version: sdkVersion)
+    sdk = options.wrapper.map { (name: $0.name, version: $0.version) } ?? (name: sdkName, version: sdkVersion)
     self.warnings = warnings
   }
 
