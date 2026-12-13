@@ -100,8 +100,8 @@ check-codegen:
 	test -z "$$drift" \
 	  || { git status --short -- $(GENERATED); echo "codegen drift: run 'make protos' and commit"; exit 1; }
 
-# $sdkVersion and the User-Agent come from sdkVersion in Version.swift, which the README's install
-# line and the release tag must name too: the release workflow passes the tag as RELEASE_TAG.
+# This SDK's $sdkVersion and its User-Agent come from sdkVersion in Version.swift, which the README's
+# install line and the release tag must name too: the release workflow passes the tag as RELEASE_TAG.
 verify-version:
 	@version="$$(sed -n 's/^let sdkVersion = "\(.*\)"$$/\1/p' Sources/Pug/Version.swift)"; \
 	test -n "$$version" || { echo "no sdkVersion in Sources/Pug/Version.swift"; exit 1; }; \

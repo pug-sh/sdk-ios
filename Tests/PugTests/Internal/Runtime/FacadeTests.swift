@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Pug
+@testable @_spi(Wrapper) import Pug
 
 struct FacadeTests {
   private static let project = "proj_1"
@@ -117,22 +117,16 @@ struct FacadeTests {
   @Test("every call names the SDK and its version, whatever the app passes for them")
   func sdkProperties() throws {
     try facade.initialize(projectId: Self.project, options: options())
-    let track = Pug.TrackNamespace(facade: facade)
-    let spoofed: [String: Any] = ["$lib": "app", "$sdkVersion": "9.9.9"]
 
-    facade.track("kind", properties: spoofed, options: nil)
-    track.signout(extras: spoofed)
-    track.addToCart(productId: "p1", extras: spoofed)
-    facade.flush()
-    scheduler.runCurrent()
+    try expectEveryCallNames(lib: "sdk-ios", version: sdkVersion)
+  }
 
-    let sent = try transport.batches.single()
-    #expect(sent.map(\.kind) == ["kind", "signout", "add_to_cart"])
-    for event in sent {
-      #expect(event.autoProperties["$lib"] == .string("sdk-ios"), "\(event.kind)")
-      #expect(event.autoProperties["$sdkVersion"] == .string(sdkVersion), "\(event.kind)")
-      #expect(!event.customProperties.keys.contains { $0.hasUTF8Prefix("$") }, "\(event.kind)")
-    }
+  @Test("every call names the SDK built on this one instead, whatever the app passes for them")
+  func wrapperProperties() throws {
+    try facade.initialize(
+      projectId: Self.project, options: options { $0.wrapper = .init(name: "sdk-react-native", version: "1.2.3") })
+
+    try expectEveryCallNames(lib: "sdk-react-native", version: "1.2.3")
   }
 
   @Test("the consent getters answer through the running client")
@@ -227,6 +221,25 @@ struct FacadeTests {
 
     #expect(transport.batches.isEmpty)
     #expect(fallbackLogger.warnings == ["Pug.track() was called before Pug.initialize(); it was ignored"])
+  }
+
+  private func expectEveryCallNames(lib: String, version: String) throws {
+    let track = Pug.TrackNamespace(facade: facade)
+    let spoofed: [String: Any] = ["$lib": "app", "$sdkVersion": "9.9.9"]
+
+    facade.track("kind", properties: spoofed, options: nil)
+    track.signout(extras: spoofed)
+    track.addToCart(productId: "p1", extras: spoofed)
+    facade.flush()
+    scheduler.runCurrent()
+
+    let sent = try transport.batches.single()
+    #expect(sent.map(\.kind) == ["kind", "signout", "add_to_cart"])
+    for event in sent {
+      #expect(event.autoProperties["$lib"] == .string(lib), "\(event.kind)")
+      #expect(event.autoProperties["$sdkVersion"] == .string(version), "\(event.kind)")
+      #expect(!event.customProperties.keys.contains { $0.hasUTF8Prefix("$") }, "\(event.kind)")
+    }
   }
 
   private func options(apiKey: String = "pub_key", _ configure: (inout Pug.Options) -> Void = { _ in }) -> Pug.Options {

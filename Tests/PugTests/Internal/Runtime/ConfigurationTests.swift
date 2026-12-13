@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import Pug
+@testable @_spi(Wrapper) import Pug
 
 struct ConfigurationTests {
   private static let project = "proj_1"
@@ -26,6 +26,8 @@ struct ConfigurationTests {
     #expect(configuration.autoScreenViews)
     #expect(configuration.autoInstallEvents)
     #expect(configuration.storage == nil)
+    #expect(configuration.sdk.name == "sdk-ios")
+    #expect(configuration.sdk.version == sdkVersion)
     #expect(configuration.warnings.isEmpty)
   }
 
@@ -49,6 +51,7 @@ struct ConfigurationTests {
     options.autoInstallEvents = false
     options.logger = logger
     options.storage = storage
+    options.wrapper = .init(name: "sdk-react-native", version: "1.2.3")
 
     let configuration = try Configuration(projectId: Self.project, options: options)
     configuration.logger.debug("through the host's logger")
@@ -66,6 +69,8 @@ struct ConfigurationTests {
     #expect(!configuration.autoScreenViews)
     #expect(!configuration.autoInstallEvents)
     #expect(configuration.storage as? Pug.MemoryStorage === storage)
+    #expect(configuration.sdk.name == "sdk-react-native")
+    #expect(configuration.sdk.version == "1.2.3")
     #expect(logger.debugs == ["through the host's logger"])
     #expect(configuration.warnings.isEmpty)
   }
