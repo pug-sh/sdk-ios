@@ -189,7 +189,8 @@ struct Sdk_Events_V1_Event: Sendable {
   /// (event.identity_required_unless_cookieless); never client-settable to a
   /// 'cookieless-' or 'crawler-'-prefixed value
   /// (incoming_event.distinct_id_reserved_prefix and
-  /// incoming_event.distinct_id_reserved_crawler_prefix).
+  /// incoming_event.distinct_id_reserved_crawler_prefix), nor to one over 255
+  /// characters (incoming_event.distinct_id_max_len).
   var distinctID: String {
     get {_distinctID ?? String()}
     set {_distinctID = newValue}
@@ -200,6 +201,7 @@ struct Sdk_Events_V1_Event: Sendable {
   mutating func clearDistinctID() {self._distinctID = nil}
 
   /// Same character set as common.v1.EventFilter.kind (filters.proto); + requires non-empty at ingest.
+  /// At most 255 characters from a client (incoming_event.kind_max_len).
   var kind: String {
     get {_kind ?? String()}
     set {_kind = newValue}
