@@ -13,7 +13,7 @@
 # bump: `make proto-latest`, set PROTO_COMMIT, then `make sync-protos protos` and review the diff.
 # These three targets need the buf CLI (`brew install bufbuild/buf/buf`); nothing else does.
 PROTO_MODULE := buf.build/pugsh/pug
-PROTO_COMMIT := 4139774705004e4eaff8ad8cadd7ff2f
+PROTO_COMMIT := c15025057c7a4f39bdd95e3162e7290f
 # An allowlist: buf adds the transitive imports (buf/validate). sdk/devices is left out on purpose,
 # since this SDK does no device registration.
 PROTO_PATHS := --path sdk/events/v1 --path sdk/profiles/v1 --path common/events/v1 --path common/v1/property_value.proto

@@ -31,7 +31,8 @@ struct Sdk_Profiles_V1_IdentifyRequest: Sendable {
   /// those ids and the reserved-prefix rules on an incoming event's distinct_id
   /// already refuse them from clients. external_id needs the same guard because
   /// post-identify events are keyed by external_id, so an id accepted here comes
-  /// back as a distinct_id and BatchCreate drops every event of that user.
+  /// back as a distinct_id and BatchCreate drops every event of that user. Its
+  /// max_len must match distinct_id's for the same reason.
   var externalID: String {
     get {_externalID ?? String()}
     set {_externalID = newValue}
