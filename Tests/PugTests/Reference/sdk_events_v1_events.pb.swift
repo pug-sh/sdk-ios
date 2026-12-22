@@ -97,8 +97,7 @@ struct Sdk_Events_V1_InvalidEvent: Sendable {
   /// Clears the value of `index`. Subsequent reads from it will return its default value.
   mutating func clearIndex() {self._index = nil}
 
-  /// The rules it broke, e.g. "event.kind: does not match regex pattern `^[a-zA-Z0-9_.-]+$`".
-  /// At most 10, then one more entry that counts the rest, e.g. "and 3 more".
+  /// The first rule it broke, e.g. "event.kind: does not match regex pattern `^[a-zA-Z0-9_.-]+$`".
   var violations: [String] = []
 
   var unknownFields = SwiftProtobuf.UnknownStorage()

@@ -151,9 +151,8 @@ struct Sdk_Profiles_V1_InvalidIdentify: Sendable {
   /// Clears the value of `index`. Subsequent reads from it will return its default value.
   mutating func clearIndex() {self._index = nil}
 
-  /// The rules it broke, e.g. "external_id: external_id must not start with the
-  /// reserved 'cookieless-' prefix". At most 10, then one more entry that counts
-  /// the rest, e.g. "and 3 more".
+  /// The first rule it broke, e.g. "external_id: external_id must not start with
+  /// the reserved 'cookieless-' prefix".
   var violations: [String] = []
 
   var unknownFields = SwiftProtobuf.UnknownStorage()
