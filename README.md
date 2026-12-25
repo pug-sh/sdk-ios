@@ -126,7 +126,7 @@ out of range is logged and replaced by its default, and a `batchMaxSize` above 1
 
 ```swift
 Pug.track("video_shared", properties: ["videoId": "v1", "network": "mastodon", "duration": 31.5])
-Pug.track("order_completed", properties: ["orderId": "o-1"], options: Pug.TrackOptions(immediate: true))
+Pug.track("tour_booked", properties: ["tourId": "t-1"], options: Pug.TrackOptions(immediate: true))
 ```
 
 An event kind may contain letters, digits, `_`, `.` and `-`; any other kind is dropped with a
