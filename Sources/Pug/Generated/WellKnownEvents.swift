@@ -2,6 +2,18 @@
 
 /// The schema of each well-known event, for typed tracking and the checks on untyped events.
 enum WellKnownEvents {
+  static let adImpression = EventSchema(
+    kind: Pug.Events.adImpression,
+    method: "adImpression",
+    fields: [
+      FieldSchema("amount", .double),
+      FieldSchema("currency", .string),
+      FieldSchema("source", .string),
+      FieldSchema("format", .string),
+      FieldSchema("unit", .string),
+      FieldSchema("placement", .string),
+    ]
+  )
   static let addToCart = EventSchema(
     kind: Pug.Events.addToCart,
     method: "addToCart",
@@ -962,6 +974,7 @@ enum WellKnownEvents {
   )
 
   static let all = [
+    adImpression,
     addToCart,
     apiKeyCreated,
     apiKeyRevoked,
