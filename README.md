@@ -18,7 +18,7 @@ In a `Package.swift`:
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/pug-sh/sdk-ios.git", .upToNextMinor(from: "0.4.1")),
+  .package(url: "https://github.com/pug-sh/sdk-ios.git", .upToNextMinor(from: "0.5.0")),
 ],
 targets: [
   .target(name: "YourApp", dependencies: [.product(name: "Pug", package: "sdk-ios")]),
