@@ -23,6 +23,7 @@ struct Pug.ConfigurationError : CustomStringConvertible, Equatable, Error, Hasha
 }
 
 enum Pug.Events {
+  static let adImpression: String
   static let addToCart: String
   static let apiKeyCreated: String
   static let apiKeyRevoked: String
@@ -188,6 +189,7 @@ protocol Pug.Storage : Sendable {
 }
 
 struct Pug.TrackNamespace : Sendable {
+  func adImpression(amount: Double? = nil, currency: String? = nil, source: String? = nil, format: String? = nil, unit: String? = nil, placement: String? = nil, extras: [String : Any]? = nil, options: Pug.TrackOptions? = nil)
   func addToCart(productId: String, price: Double? = nil, currency: String? = nil, cartId: String? = nil, quantity: Int? = nil, category: String? = nil, brand: String? = nil, sku: String? = nil, productName: String? = nil, extras: [String : Any]? = nil, options: Pug.TrackOptions? = nil)
   func apiKeyCreated(apiKeyId: String? = nil, name: String? = nil, scope: String? = nil, extras: [String : Any]? = nil, options: Pug.TrackOptions? = nil)
   func apiKeyRevoked(apiKeyId: String? = nil, name: String? = nil, reason: String? = nil, extras: [String : Any]? = nil, options: Pug.TrackOptions? = nil)

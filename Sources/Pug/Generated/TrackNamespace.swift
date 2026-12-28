@@ -13,6 +13,36 @@ extension Pug {
   public struct TrackNamespace: Sendable {
     let facade: any TypedTracking
 
+    /// Tracks `ad_impression`.
+    ///
+    /// One ad shown to somebody, and what it earned. `amount` has the same name as in
+    /// `purchase`, so that one chart can add up both. The kind has no past tense, since
+    /// ad SDKs call it this.
+    ///
+    ///   - Send one for each ad, from where the ad SDK reports what it earned.
+    ///   - `amount` is in dollars, euros and so on, and mostly less than 0.01. AdMob on
+    ///     Android reports millionths (`valueMicros`), so divide those by 1,000,000.
+    ///   - `source` is the ad network the ad came from. `format` is `banner`,
+    ///     `interstitial`, `rewarded` and the like, `unit` the ad unit, and `placement`
+    ///     where it was shown, such as `level_end`.
+    public func adImpression(
+      amount: Double? = nil,
+      currency: String? = nil,
+      source: String? = nil,
+      format: String? = nil,
+      unit: String? = nil,
+      placement: String? = nil,
+      extras: [String: Any]? = nil,
+      options: TrackOptions? = nil
+    ) {
+      facade.trackTyped(
+        WellKnownEvents.adImpression,
+        [amount, currency, source, format, unit, placement],
+        extras: extras,
+        options: options
+      )
+    }
+
     /// Tracks `add_to_cart`.
     public func addToCart(
       productId: String,

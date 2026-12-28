@@ -3,6 +3,7 @@
 extension Pug {
   /// The kinds of Pug's well-known events. ``TrackNamespace`` has a typed method for each but those Pug tracks itself.
   public enum Events {
+    public static let adImpression = "ad_impression"
     public static let addToCart = "add_to_cart"
     public static let apiKeyCreated = "api_key_created"
     public static let apiKeyRevoked = "api_key_revoked"
