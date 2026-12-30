@@ -51,6 +51,8 @@ final class StubServer: Sendable {
   static func configuration() -> URLSessionConfiguration {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [StubProtocol.self]
+    // The default, 60 s, has passed on a loaded CI simulator before a test fired its deadline.
+    configuration.timeoutIntervalForRequest = 600
     return configuration
   }
 
