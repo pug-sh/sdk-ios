@@ -28,6 +28,9 @@ struct Sdk_Events_V1_BatchCreateRequest: Sendable {
   /// BatchCreate validates each event on its own, as an IncomingEvent, so an
   /// event that breaks a rule, or repeats an earlier kept event's event_id, is
   /// dropped as invalid_event and the rest are kept.
+  /// No event is dropped for a name in custom_properties that starts with '$'.
+  /// Before it validates, BatchCreate moves a $passive that is true or false to
+  /// auto_properties, and leaves out every other such name.
   var events: [Sdk_Events_V1_Event] = []
 
   var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -180,6 +183,8 @@ struct Sdk_Events_V1_Event: Sendable {
   mutating func clearEventID() {self._eventID = nil}
 
   /// Every pug SDK sets $lib and $sdkVersion here; see docs/architecture/ingestion.md.
+  /// $passive, true or false, says whether the event can come while the person isn't
+  /// there. Without it, the event's kind does (common.events.v1.passive).
   var autoProperties: Dictionary<String,Common_V1_PropertyValue> = [:]
 
   var customProperties: Dictionary<String,Common_V1_PropertyValue> = [:]
