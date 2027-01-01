@@ -28,10 +28,13 @@ struct EventSchema: Sendable {
   let fields: [FieldSchema]
   /// The method as calls name it in logs: `track.addToCart` for `Pug.track.addToCart()`.
   let label: String
+  /// Whether it can come while the user isn't there.
+  let passive: Bool
 
-  init(kind: String, method: String, fields: [FieldSchema] = []) {
+  init(kind: String, method: String, fields: [FieldSchema] = [], passive: Bool = false) {
     self.kind = kind
     self.fields = fields
+    self.passive = passive
     label = "track.\(method)"
   }
 

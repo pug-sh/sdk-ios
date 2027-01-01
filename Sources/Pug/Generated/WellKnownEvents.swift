@@ -56,7 +56,8 @@ enum WellKnownEvents {
   private static let appUpdate = EventSchema(
     kind: Pug.Events.appUpdate,
     method: "appUpdate",
-    fields: [FieldSchema("appVersion", .string, required: true), FieldSchema("previousVersion", .string)]
+    fields: [FieldSchema("appVersion", .string, required: true), FieldSchema("previousVersion", .string)],
+    passive: true
   )
   static let audioCompleted = EventSchema(
     kind: Pug.Events.audioCompleted,
@@ -303,7 +304,8 @@ enum WellKnownEvents {
       FieldSchema("attachmentCount", .int),
       FieldSchema("threadId", .string),
       FieldSchema("parentMessageId", .string),
-    ]
+    ],
+    passive: true
   )
   static let chatMessageSent = EventSchema(
     kind: Pug.Events.chatMessageSent,
@@ -547,7 +549,8 @@ enum WellKnownEvents {
       FieldSchema("reason", .string),
       FieldSchema("planId", .string),
       FieldSchema("planName", .string),
-    ]
+    ],
+    passive: true
   )
   static let invoicePaid = EventSchema(
     kind: Pug.Events.invoicePaid,
@@ -559,7 +562,8 @@ enum WellKnownEvents {
       FieldSchema("currency", .string),
       FieldSchema("planId", .string),
       FieldSchema("planName", .string),
-    ]
+    ],
+    passive: true
   )
   static let mfaDisabled = EventSchema(
     kind: Pug.Events.mfaDisabled,
@@ -584,7 +588,8 @@ enum WellKnownEvents {
   static let notificationReceived = EventSchema(
     kind: Pug.Events.notificationReceived,
     method: "notificationReceived",
-    fields: [FieldSchema("campaignId", .string, required: true), FieldSchema("notificationType", .string)]
+    fields: [FieldSchema("campaignId", .string, required: true), FieldSchema("notificationType", .string)],
+    passive: true
   )
   static let npsSubmitted = EventSchema(
     kind: Pug.Events.npsSubmitted,
@@ -599,7 +604,8 @@ enum WellKnownEvents {
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
       FieldSchema("reason", .string),
-    ]
+    ],
+    passive: true
   )
   static let passwordResetCompleted = EventSchema(
     kind: Pug.Events.passwordResetCompleted,
@@ -621,7 +627,8 @@ enum WellKnownEvents {
       FieldSchema("reason", .string),
       FieldSchema("planId", .string),
       FieldSchema("planName", .string),
-    ]
+    ],
+    passive: true
   )
   static let paymentMethodAdded = EventSchema(
     kind: Pug.Events.paymentMethodAdded,
@@ -644,7 +651,8 @@ enum WellKnownEvents {
       FieldSchema("currency", .string),
       FieldSchema("planId", .string),
       FieldSchema("planName", .string),
-    ]
+    ],
+    passive: true
   )
   static let productListViewed = EventSchema(
     kind: Pug.Events.productListViewed,
@@ -714,7 +722,8 @@ enum WellKnownEvents {
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
       FieldSchema("reason", .string),
-    ]
+    ],
+    passive: true
   )
   static let removeFromCart = EventSchema(
     kind: Pug.Events.removeFromCart,
@@ -808,7 +817,8 @@ enum WellKnownEvents {
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
       FieldSchema("planName", .string),
-    ]
+    ],
+    passive: true
   )
   static let subscriptionResumed = EventSchema(
     kind: Pug.Events.subscriptionResumed,
@@ -839,7 +849,8 @@ enum WellKnownEvents {
       FieldSchema("planId", .string),
       FieldSchema("trialId", .string),
       FieldSchema("planName", .string),
-    ]
+    ],
+    passive: true
   )
   static let supportChatStarted = EventSchema(
     kind: Pug.Events.supportChatStarted,
@@ -858,7 +869,8 @@ enum WellKnownEvents {
   static let supportTicketResolved = EventSchema(
     kind: Pug.Events.supportTicketResolved,
     method: "supportTicketResolved",
-    fields: [FieldSchema("ticketId", .string, required: true), FieldSchema("resolution", .string)]
+    fields: [FieldSchema("ticketId", .string, required: true), FieldSchema("resolution", .string)],
+    passive: true
   )
   static let surveyCompleted = EventSchema(
     kind: Pug.Events.surveyCompleted,
@@ -880,7 +892,8 @@ enum WellKnownEvents {
       FieldSchema("amount", .double),
       FieldSchema("currency", .string),
       FieldSchema("planName", .string),
-    ]
+    ],
+    passive: true
   )
   static let trialStarted = EventSchema(
     kind: Pug.Events.trialStarted,

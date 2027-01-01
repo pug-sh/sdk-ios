@@ -18,6 +18,8 @@ extension String {
 
 struct EventFactory: Sendable {
   static let platform = "ios"
+  /// The one property starting with `$` that an app may set.
+  static let passiveMark = "$passive"
   // A crawler collector's kind: the server requires the crawler's request on it and no identity, so it drops every
   // SDK event of this kind.
   private static let crawlerRequest = "crawler_request"
@@ -45,6 +47,14 @@ struct EventFactory: Sendable {
     return false
   }
 
+  /// Whether the event can come while the user isn't there: as its mark in `properties` says, else as its `kind` does.
+  func isPassive(_ kind: String, _ properties: [String: PropertyValue]) -> Bool {
+    if case .bool(let mark) = properties[Self.passiveMark] {
+      return mark
+    }
+    return WellKnownEvents.byKind[kind]?.passive == true
+  }
+
   /// `timestamp` when the caller set a usable one, else the time of the call.
   func occurTime(kind: String, timestamp: Date?, callTimeMillis: Int64) -> Int64 {
     guard let timestamp else { return callTimeMillis }
@@ -61,13 +71,14 @@ struct EventFactory: Sendable {
 
   /// Builds the event for an accepted `kind` from `customProperties` the caller mapped, or returns nil
   /// when it would not fit in a request. `$projectId`, `$lib`, `$sdkVersion` and `$platform` always
-  /// come from the SDK.
+  /// come from the SDK. An event outside a session, whose `sessionId` is nil, carries its own id
+  /// there, since the server requires one.
   func create(
     kind: String,
     customProperties: [String: PropertyValue],
     autoProperties: [String: Any],
     distinctId: String,
-    sessionId: String,
+    sessionId: String?,
     occurTimeMillis: Int64
   ) -> Event? {
     var auto = properties.mapAuto(kind: kind, autoProperties)
@@ -75,14 +86,19 @@ struct EventFactory: Sendable {
     auto["$lib"] = .string(sdk.name)
     auto["$sdkVersion"] = .string(sdk.version)
     auto["$platform"] = .string(Self.platform)
+    var custom = customProperties
+    if let mark = custom.removeValue(forKey: Self.passiveMark) {
+      auto[Self.passiveMark] = mark
+    }
+    let eventId = ids.nextId()
     let event = Event(
-      eventId: ids.nextId(),
+      eventId: eventId,
       kind: kind,
       distinctId: distinctId,
-      sessionId: sessionId,
+      sessionId: sessionId ?? eventId,
       occurTimeMillis: occurTimeMillis,
       autoProperties: auto,
-      customProperties: customProperties
+      customProperties: custom
     )
     let size = Wire.eventSize(event)
     if size > Limits.maxBatchBytes {

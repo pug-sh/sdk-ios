@@ -69,13 +69,18 @@ final class Identity {
   /// The session for an event at `nowMillis`: the current one, or a new one if it idled out or ran too long.
   func sessionId(at nowMillis: Int64) -> String {
     let next =
-      if let current = session, !hasExpired(current, at: nowMillis) {
-        Session(id: current.id, startTime: current.startTime, lastActivityTime: nowMillis)
+      if let running = runningSession(at: nowMillis) {
+        Session(id: running.id, startTime: running.startTime, lastActivityTime: nowMillis)
       } else {
         Session(id: ids.nextId(), startTime: nowMillis, lastActivityTime: nowMillis)
       }
     store(next)
     return next.id
+  }
+
+  /// The session that runs at `nowMillis`, for a passive event: it begins none and keeps none going.
+  func runningSessionId(at nowMillis: Int64) -> String? {
+    runningSession(at: nowMillis)?.id
   }
 
   func rotateSession(at nowMillis: Int64) {
@@ -111,6 +116,10 @@ final class Identity {
 
   private func newAnonymousId() -> String {
     Self.anonymousIdPrefix + ids.nextId()
+  }
+
+  private func runningSession(at nowMillis: Int64) -> Session? {
+    session.flatMap { hasExpired($0, at: nowMillis) ? nil : $0 }
   }
 
   // A stored time can be anything: one too far from now to subtract has expired.

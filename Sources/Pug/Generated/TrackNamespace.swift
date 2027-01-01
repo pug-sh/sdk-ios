@@ -533,6 +533,9 @@ extension Pug {
     }
 
     /// Tracks `chat_message_received`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func chatMessageReceived(
       conversationId: String,
       messageId: String? = nil,
@@ -1018,6 +1021,9 @@ extension Pug {
     }
 
     /// Tracks `invoice_failed`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func invoiceFailed(
       invoiceId: String,
       subscriptionId: String? = nil,
@@ -1038,6 +1044,9 @@ extension Pug {
     }
 
     /// Tracks `invoice_paid`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func invoicePaid(
       invoiceId: String,
       subscriptionId: String? = nil,
@@ -1101,6 +1110,9 @@ extension Pug {
     }
 
     /// Tracks `notification_received`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func notificationReceived(
       campaignId: String,
       notificationType: String? = nil,
@@ -1128,6 +1140,9 @@ extension Pug {
     }
 
     /// Tracks `order_refunded`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func orderRefunded(
       orderId: String,
       amount: Double? = nil,
@@ -1155,6 +1170,9 @@ extension Pug {
     }
 
     /// Tracks `payment_failed`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func paymentFailed(
       paymentId: String? = nil,
       invoiceId: String? = nil,
@@ -1206,6 +1224,9 @@ extension Pug {
     }
 
     /// Tracks `payment_succeeded`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func paymentSucceeded(
       paymentId: String? = nil,
       invoiceId: String? = nil,
@@ -1327,6 +1348,9 @@ extension Pug {
     }
 
     /// Tracks `refund_failed`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func refundFailed(
       orderId: String,
       refundId: String? = nil,
@@ -1497,6 +1521,9 @@ extension Pug {
     }
 
     /// Tracks `subscription_renewed`.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func subscriptionRenewed(
       subscriptionId: String,
       planId: String? = nil,
@@ -1553,6 +1580,9 @@ extension Pug {
     ///
     /// Fired in advance of a trial converting (e.g. 3 days before). Useful for
     /// upsell / conversion campaigns.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func subscriptionTrialWillEnd(
       subscriptionId: String,
       planId: String? = nil,
@@ -1599,6 +1629,9 @@ extension Pug {
 
     /// Tracks `support_ticket_resolved`.
     ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
+    ///
     /// - Parameter resolution: Personal data, as the schema marks it.
     public func supportTicketResolved(
       ticketId: String,
@@ -1633,6 +1666,9 @@ extension Pug {
     ///
     /// `amount` is the price of the plan the trial converted to. The first charge
     /// arrives as its own invoice_paid or payment_succeeded, so don't sum the two.
+    ///
+    /// A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the
+    /// user is there, pass `["$passive": false]` as `extras`.
     public func trialConverted(
       trialId: String? = nil,
       subscriptionId: String? = nil,

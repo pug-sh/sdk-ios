@@ -123,6 +123,22 @@ struct EventFactoryTests {
     #expect(second.eventId == "00000000-0000-7000-8000-000000000002")
   }
 
+  @Test("an event outside a session carries its own id as the session's")
+  func eventOutsideASession() throws {
+    let event = try #require(create(sessionId: nil))
+
+    #expect(event.eventId == "00000000-0000-7000-8000-000000000001")
+    #expect(event.sessionId == event.eventId)
+  }
+
+  @Test("a passive mark is sent among the auto-properties")
+  func passiveMark() throws {
+    let event = try #require(create(["$passive": .bool(true), "count": .int(3)]))
+
+    #expect(event.autoProperties["$passive"] == .bool(true))
+    #expect(event.customProperties == ["count": .int(3)])
+  }
+
   @Test("an event too large for any request is dropped")
   func tooLarge() throws {
     let value = PropertyValue.string(String(repeating: "x", count: Limits.maxStringBytes))
@@ -146,13 +162,16 @@ struct EventFactoryTests {
     #expect(Wire.eventSize(event) <= Limits.maxBatchBytes)
   }
 
-  private func create(_ properties: [String: PropertyValue] = [:]) -> Event? {
+  private func create(
+    _ properties: [String: PropertyValue] = [:],
+    sessionId: String? = "00000000-0000-7000-8000-0000000000aa"
+  ) -> Event? {
     factory.create(
       kind: "kind",
       customProperties: properties,
       autoProperties: [:],
       distinctId: "anon-1",
-      sessionId: "00000000-0000-7000-8000-0000000000aa",
+      sessionId: sessionId,
       occurTimeMillis: 0
     )
   }

@@ -16,6 +16,7 @@ enum EventProtos {
   struct Event {
     let kind: String
     let properties: [Property]
+    let passive: Bool
 
     var method: String {
       let words = kind.split(separator: "_").map(String.init)
@@ -25,6 +26,7 @@ enum EventProtos {
 
   private static let kindOption: UInt32 = 50_000
   private static let platformsOption: UInt32 = 50_002
+  private static let passiveOption: UInt32 = 50_003
   private static let platformIOS: UInt64 = 2
   private static let fieldRulesOption: UInt32 = 1_159
   private static let requiredRule: UInt32 = 25
@@ -37,9 +39,9 @@ enum EventProtos {
     var events: [Event] = []
     for file in descriptors.file where file.package == "common.events.v1" {
       for message in file.messageType {
-        let (kind, platforms) = try messageOptions(message.options.unknownFields.data)
+        let (kind, platforms, passive) = try messageOptions(message.options.unknownFields.data)
         guard let kind, platforms.isEmpty || platforms.contains(platformIOS) else { continue }
-        events.append(Event(kind: kind, properties: try message.field.map(property)))
+        events.append(Event(kind: kind, properties: try message.field.map(property), passive: passive))
       }
     }
     return events.sorted { $0.kind < $1.kind }
@@ -64,10 +66,11 @@ enum EventProtos {
     return Property(name: field.jsonName, type: type, required: try isRequired(field.options.unknownFields.data))
   }
 
-  private static func messageOptions(_ data: Data) throws -> (kind: String?, platforms: [UInt64]) {
+  private static func messageOptions(_ data: Data) throws -> (kind: String?, platforms: [UInt64], passive: Bool) {
     var reader = ProtoReader(Array(data))
     var kind: String?
     var platforms: [UInt64] = []
+    var passive = false
     while !reader.isAtEnd {
       let tag = try reader.readTag()
       switch (tag >> 3, tag & 7) {
@@ -80,11 +83,13 @@ enum EventProtos {
         while !packed.isAtEnd {
           platforms.append(try packed.readVarint())
         }
+      case (passiveOption, 0):
+        passive = try reader.readVarint() == 1
       default:
         try reader.skip(wireType: tag & 7)
       }
     }
-    return (kind, platforms)
+    return (kind, platforms, passive)
   }
 
   private static func isRequired(_ data: Data) throws -> Bool {

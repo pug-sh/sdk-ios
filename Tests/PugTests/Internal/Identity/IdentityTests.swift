@@ -70,6 +70,41 @@ struct IdentityTests {
     #expect(next != first)
   }
 
+  @Test("the running session is read without keeping it going")
+  func runningSession() {
+    let identity = makeIdentity()
+    let id = identity.sessionId(at: 1_000)
+    let stored = memory.string(forKey: keys.session)
+
+    #expect(identity.runningSessionId(at: 1_000 + Self.idle) == id)
+    #expect(identity.runningSessionId(at: 1_000 + Self.idle + 1) == nil)
+
+    #expect(memory.string(forKey: keys.session) == stored)
+    #expect(identity.sessionId(at: 1_000 + Self.idle + 1) != id)
+  }
+
+  @Test("no session runs before one has begun")
+  func noRunningSession() {
+    #expect(makeIdentity().runningSessionId(at: 1_000) == nil)
+    #expect(memory.string(forKey: keys.session) == nil)
+  }
+
+  @Test("no session runs past its maximum duration")
+  func runningSessionEnds() {
+    let identity = makeIdentity(idleTimeoutMillis: 2 * Self.maxDuration)
+    let id = identity.sessionId(at: 0)
+
+    #expect(identity.runningSessionId(at: Self.maxDuration) == id)
+    #expect(identity.runningSessionId(at: Self.maxDuration + 1) == nil)
+  }
+
+  @Test("a stored session still runs after a restart")
+  func storedSessionRuns() {
+    let id = makeIdentity().sessionId(at: 1_000)
+
+    #expect(makeIdentity().runningSessionId(at: 2_000) == id)
+  }
+
   @Test("state survives a restart")
   func survivesARestart() {
     let before = makeIdentity()
@@ -260,13 +295,13 @@ struct IdentityTests {
     return StoredJSON.int64(session[name])
   }
 
-  private func makeIdentity() -> Identity {
+  private func makeIdentity(idleTimeoutMillis: Int64 = Self.idle) -> Identity {
     Identity(
       storage: SafeStorage(memory, logger: logger.safe()),
       keys: keys,
       logger: logger.safe(),
       ids: ids,
-      idleTimeoutMillis: Self.idle,
+      idleTimeoutMillis: idleTimeoutMillis,
       maxDurationMillis: Self.maxDuration
     )
   }

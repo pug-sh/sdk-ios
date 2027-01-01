@@ -163,7 +163,8 @@ final class ClientCore: @unchecked Sendable {
       logger.debug("Event \"\(kind)\" was dropped: tracking consent is denied")
       return false
     }
-    let sessionId = identity.sessionId(at: callTime)
+    let isPassive = factory.isPassive(kind, custom)
+    let sessionId = isPassive ? identity.runningSessionId(at: callTime) : identity.sessionId(at: callTime)
     guard
       let event = factory.create(
         kind: kind,

@@ -6,7 +6,7 @@ import Foundation
 struct PropertyMapper: Sendable {
   let logger: SafeLogger
 
-  /// Custom properties may not start with `$`, which is reserved for auto-properties.
+  /// Custom properties may not start with `$`, which is reserved for auto-properties. `$passive` is the exception.
   func mapCustom(kind: String, _ properties: [String: Any]) -> [String: PropertyValue] {
     map(kind: kind, properties, auto: false)
   }
@@ -69,9 +69,10 @@ struct PropertyMapper: Sendable {
   private func map(kind: String, _ properties: [String: Any], auto: Bool) -> [String: PropertyValue] {
     let schema = auto ? nil : WellKnownEvents.byKind[kind]
     var mapped: [String: PropertyValue] = [:]
-    for (key, value) in properties.sortedByUTF16Key() {
-      guard let value = HostValue(value) else { continue }
-      guard key.hasUTF8Prefix("$") == auto else {
+    for (key, hostValue) in properties.sortedByUTF16Key() {
+      guard let value = HostValue(hostValue) else { continue }
+      let isMark = key == EventFactory.passiveMark
+      guard isMark || key.hasUTF8Prefix("$") == auto else {
         if auto {
           logger.warning("Auto-property \"\(key)\" was dropped: auto-property keys start with '$'")
         } else {
@@ -81,12 +82,20 @@ struct PropertyMapper: Sendable {
         continue
       }
       do {
-        mapped[key] = coerce(schema, key, truncate(kind, key, try propertyValue(value)))
+        let mappedValue = try isMark ? passiveMark(value, hostValue) : propertyValue(value)
+        mapped[key] = coerce(schema, key, truncate(kind, key, mappedValue))
       } catch {
         logger.warning("Property \"\(key)\" on event \"\(kind)\" was dropped: \(error.reason)")
       }
     }
     return mapped
+  }
+
+  private func passiveMark(_ value: HostValue, _ hostValue: Any) throws(UnsupportedValue) -> PropertyValue {
+    guard case .bool(let mark) = value else {
+      throw UnsupportedValue("expected true or false, got \(type(of: hostValue))")
+    }
+    return .bool(mark)
   }
 
   private func propertyValue(_ value: HostValue) throws(UnsupportedValue) -> PropertyValue {

@@ -17,7 +17,8 @@ public enum Pug {
   }
 
   /// Tracks an event. `kind` may contain letters, digits, `_`, `.` and `-`. `properties` are read during the call, and
-  /// keys starting with `$` are reserved and dropped.
+  /// keys starting with `$` are reserved and dropped. The one exception is `$passive`: true marks an event that can
+  /// come while the user isn't there, so it begins no session and keeps none going.
   public static func track(_ kind: String, properties: [String: Any]? = nil, options: TrackOptions? = nil) {
     facade.track(kind, properties: properties, options: options)
   }
