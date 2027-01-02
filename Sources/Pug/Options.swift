@@ -29,7 +29,7 @@ extension Pug {
     /// Beyond this many undelivered events, the oldest is dropped.
     public var batchMaxQueueSize = 1_000
 
-    /// A session ends after this many seconds without events.
+    /// A session ends this many seconds after its last event that isn't passive.
     public var sessionIdleTimeout: TimeInterval = 30 * 60
 
     /// A session ends this many seconds after it began.

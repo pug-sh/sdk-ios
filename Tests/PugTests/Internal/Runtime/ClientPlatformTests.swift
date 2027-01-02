@@ -462,6 +462,23 @@ final class ClientPlatformTests {
     #expect(logger.warnings.isEmpty)
   }
 
+  @Test("app_update stands outside the session that app_open begins")
+  func updateOutsideTheSession() throws {
+    storage.setString("1.0", forKey: keys.lastVersion)
+    let platform = FakePlatform(appVersion: "1.1")
+    let client = try makeClient(platform) { $0.batchMaxSize = 1 }
+
+    platform.foreground()
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+
+    let events = transport.batches.flatMap { $0 }
+    try #require(events.map(\.kind) == ["app_update", "app_open", "a"])
+    #expect(events[0].sessionId == events[0].eventId)
+    #expect(events[1].sessionId != events[0].sessionId)
+    #expect(events[2].sessionId == events[1].sessionId)
+  }
+
   @Test("a stored choice that cannot be read skips install detection, even once the user opts in")
   func unreadableConsentSkipsInstall() throws {
     struct Unreadable: Error {}

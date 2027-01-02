@@ -32,6 +32,15 @@ struct WellKnownEventsTests {
     }
   }
 
+  @Test("the registry knows the passive events")
+  func passiveEvents() throws {
+    let passive = try EventProtos.ios().filter(\.passive).map(\.kind)
+    #expect(passive.contains("notification_received") && passive.contains("app_update"))
+    #expect(!passive.contains("app_open"))
+
+    #expect(WellKnownEvents.all.filter(\.passive).map(\.kind) == passive)
+  }
+
   @Test("Pug.Events names each kind in lower camel case")
   func eventKinds() {
     #expect(Pug.Events.addToCart == "add_to_cart")

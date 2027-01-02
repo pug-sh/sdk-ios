@@ -327,6 +327,26 @@ struct PropertyMapperTests {
     #expect(logger.warnings.count == 1)
   }
 
+  @Test("a passive mark of true or false is kept")
+  func passiveMark() {
+    for (mark, sent) in [(true, true), (false, false), (NSNumber(value: true), true)] as [(Any, Bool)] {
+      #expect(mapper.mapCustom(kind: "kind", ["$passive": mark]) == ["$passive": .bool(sent)])
+    }
+    #expect(logger.entries.isEmpty)
+  }
+
+  @Test("any other passive mark is dropped with a warning, and nil without one")
+  func otherPassiveMarks() {
+    for mark in ["true", 1, NSNumber(value: 1), NSNull()] as [Any] {
+      #expect(mapper.mapCustom(kind: "kind", ["$passive": mark, "count": 3]) == ["count": .int(3)])
+    }
+
+    let warnings = ["String", "Int", "\(type(of: NSNumber(value: 1)))"].map {
+      "Property \"$passive\" on event \"kind\" was dropped: expected true or false, got \($0)"
+    }
+    #expect(logger.warnings == warnings)
+  }
+
   @Test("auto-property keys must start with a dollar sign")
   func autoKeys() {
     let mapped = mapper.mapAuto(kind: "kind", ["$os": "iOS", "os": "bug"])

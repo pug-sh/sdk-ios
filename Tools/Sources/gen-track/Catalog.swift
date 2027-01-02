@@ -49,6 +49,7 @@ struct Event {
   let kind: String
   let comment: [String]
   let fields: [Field]
+  let passive: Bool
 
   /// The event's method on `Pug.track`, constant of `Pug.Events` and schema of `WellKnownEvents`.
   var name: String {
@@ -62,6 +63,7 @@ private let eventsPackage = "common.events.v1"
 private let kindOption: UInt32 = 50_000
 private let piiOption: UInt32 = 50_001
 private let platformsOption: UInt32 = 50_002
+private let passiveOption: UInt32 = 50_003
 private let fieldRulesOption: UInt32 = 1_159
 private let requiredRule: UInt32 = 25
 private let platformUnspecified: UInt64 = 0
@@ -121,7 +123,8 @@ private func readEvent(_ message: Google_Protobuf_DescriptorProto, comment: Stri
     throw CatalogError("\(message.name): nested types, enums and oneofs are not supported")
   }
   let fields = try message.field.map { try readField(message.name, $0) }
-  return Event(kind: kind, comment: comment.map(docLines) ?? [], fields: fields)
+  return Event(
+    kind: kind, comment: comment.map(docLines) ?? [], fields: fields, passive: options.bool(passiveOption))
 }
 
 private func readField(_ message: String, _ field: Google_Protobuf_FieldDescriptorProto) throws -> Field {

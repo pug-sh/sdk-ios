@@ -403,6 +403,92 @@ struct ClientTests {
     #expect(events[0].distinctId == events[1].distinctId)
   }
 
+  @Test("passive events carry the running session without keeping it going")
+  func passiveEvents() throws {
+    let minute: Int64 = 60_000
+    let client = try makeClient { $0.batchMaxSize = 1 }
+
+    client.track("a", properties: nil, options: nil)
+    scheduler.advanceTime(by: 25 * minute)
+    client.track("notification_received", properties: ["campaignId": "c1"], options: nil)
+    scheduler.advanceTime(by: 25 * minute)
+    client.track("notification_received", properties: ["campaignId": "c2"], options: nil)
+    scheduler.advanceTime(by: 20 * minute)
+    client.track("b", properties: nil, options: nil)
+    scheduler.runCurrent()
+
+    let events = try transport.batches.map { try $0.single() }
+    try #require(events.count == 4)
+    let (first, push, latePush, second) = (events[0], events[1], events[2], events[3])
+    #expect(push.sessionId == first.sessionId)
+    #expect(latePush.sessionId == latePush.eventId)
+    #expect(Set([first.sessionId, latePush.sessionId, second.sessionId]).count == 3)
+    #expect(push.autoProperties["$passive"] == nil, "the kind says it already")
+  }
+
+  @Test("an event the app marks as passive begins no session")
+  func markedPassive() throws {
+    let client = try makeClient { $0.batchMaxSize = 1 }
+
+    client.track("sync_done", properties: ["$passive": true], options: nil)
+    scheduler.runCurrent()
+
+    let event = try transport.batches.single().single()
+    #expect(event.sessionId == event.eventId)
+    #expect(event.autoProperties["$passive"] == .bool(true))
+    #expect(event.customProperties.isEmpty)
+    #expect(storage.string(forKey: keys.session) == nil)
+  }
+
+  @Test("a passive event first after a restart carries the stored session and leaves it as it was")
+  func passiveAfterARestart() throws {
+    let sessionId = "00000000-0000-7000-8000-0000000000aa"
+    let lastActivity = Self.start - 600_000
+    let stored = #"{"sessionId":"\#(sessionId)","startTime":\#(lastActivity),"lastActivityTime":\#(lastActivity)}"#
+    storage.setString(stored, forKey: keys.session)
+    let client = try makeClient { $0.batchMaxSize = 1 }
+
+    client.track("notification_received", properties: ["campaignId": "c1"], options: nil)
+    scheduler.runCurrent()
+
+    #expect(try transport.batches.single().single().sessionId == sessionId)
+    #expect(storage.string(forKey: keys.session) == stored)
+  }
+
+  @Test("a well-known passive event that the app marks as not passive begins a session")
+  func markedNotPassive() throws {
+    let client = try makeClient { $0.batchMaxSize = 1 }
+
+    client.track("payment_failed", properties: ["$passive": false], options: nil)
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+
+    let events = try transport.batches.map { try $0.single() }
+    try #require(events.count == 2)
+    #expect(events[0].autoProperties["$passive"] == .bool(false))
+    #expect(events[0].sessionId != events[0].eventId)
+    #expect(events[1].sessionId == events[0].sessionId)
+  }
+
+  @Test("a passive mark that is neither true nor false leaves the event as its kind says")
+  func unusablePassiveMark() throws {
+    let client = try makeClient { $0.batchMaxSize = 1 }
+
+    client.track("sync_done", properties: ["$passive": "yes"], options: nil)
+    client.track("a", properties: nil, options: nil)
+    scheduler.runCurrent()
+
+    let events = try transport.batches.map { try $0.single() }
+    try #require(events.count == 2)
+    #expect(events[1].sessionId == events[0].sessionId)
+    #expect(events[0].autoProperties["$passive"] == nil)
+    #expect(
+      logger.warnings == [
+        "Property \"$passive\" on event \"sync_done\" was dropped: expected true or false, got String"
+      ]
+    )
+  }
+
   @Test("opting out drops queued events unsent and forgets the identity")
   func optOut() throws {
     let client = try makeClient()

@@ -20,6 +20,10 @@ private let eventsDoc =
   "The kinds of Pug's well-known events. ``TrackNamespace`` has a typed method for each but those Pug tracks "
   + "itself."
 
+private let passiveDoc =
+  "A passive event: it can come while the user isn't there, so it begins no session and keeps none going. When the "
+  + "user is there, pass `[\"$passive\": false]` as `extras`."
+
 /// The generated sources, by file name.
 func render(_ events: [Event]) -> [(name: String, source: String)] {
   [
@@ -78,6 +82,9 @@ private func wellKnownEvents(_ events: [Event]) -> String {
     var arguments: [Code] = [.text("kind: Pug.Events.\(event.name)"), .text("method: \"\(event.name)\"")]
     if !event.fields.isEmpty {
       arguments.append(.list("fields: [", event.fields.map { .text(schema($0)) }, "]", trailingComma: true))
+    }
+    if event.passive {
+      arguments.append(.text("passive: true"))
     }
     source.code(.list("\(access)static let \(event.name) = EventSchema(", arguments, ")"), indent: "  ")
   }
@@ -148,6 +155,9 @@ private struct Source {
     var doc = ["Tracks `\(event.kind)`."]
     if !event.comment.isEmpty {
       doc += [""] + event.comment
+    }
+    if event.passive {
+      doc += [""] + wrap(passiveDoc, indent: "    ")
     }
     let personal = event.fields.filter(\.pii).map {
       "- Parameter \($0.key): Personal data, as the schema marks it."

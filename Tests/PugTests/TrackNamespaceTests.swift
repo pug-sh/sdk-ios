@@ -123,6 +123,14 @@ struct TrackNamespaceTests {
     )
   }
 
+  @Test("a passive mark in the extras marks the event")
+  func extrasPassiveMark() {
+    track.addToCart(productId: "p1", extras: ["$passive": true])
+
+    #expect(facade.calls.map(\.properties) == [["productId": .string("p1"), "$passive": .bool(true)]])
+    #expect(logger.entries.isEmpty)
+  }
+
   @Test("a whole number in the extras for a double property is sent as a double")
   func extrasCoercion() {
     track.addToCart(productId: "p1", extras: ["price": 10])
